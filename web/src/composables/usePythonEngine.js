@@ -34,26 +34,27 @@ export function usePythonEngine() {
         window.pyodide = pyodideInstance.value
       }
 
-      // GGL engine files are served at /ggl/ by vite-plugin-static-copy,
-      // sourced from the `ggl` submodule (web/ggl-engine/src/ggl) — see vite.config.js.
+      // GGL engine and ggasm files are served at /ggl/ and /ggasm/ respectively by vite-plugin-static-copy,
+      // sourced from the `ggl` and 'ggasm' submodule (web/ggl-engine/src/ggl & web/gg-asm/src/ggasm) — see vite.config.js.
       const gglBaseUrl = new URL('ggl/', document.baseURI).href
-      
-      // Set up ggl module loading for Pyodide
+      const ggasmBaseUrl = new URL('ggasm/', document.baseURI).href
+
+      // Set up ggl amd ggasm module loading for Pyodide
       await pyodideInstance.value.runPythonAsync(`
 import sys
 import os
 from pyodide.http import pyfetch
 
-# Create a directory for the ggl module
+# Create a directory for the ggl and ggasm module
 os.makedirs('/home/pyodide/ggl', exist_ok=True)
+os.makedirs('/home/pyodide/ggasm', exist_ok=True)
 
-# Function to recursively fetch Python files
+# Function to fetch Python files
 async def fetch_python_files(base_url, target_dir):
-    """
-    Fetch __init__.py first, which should contain imports that tell us
-    what other files we need to fetch.
-    """
-    # Start with __init__.py
+    
+    # Fetch __init__.py first, which should contain imports that tell us
+    # what other files we need to fetch.
+    
     try:
         response = await pyfetch(f"{base_url}__init__.py")
         if response.status == 200:
@@ -77,10 +78,6 @@ async def fetch_python_files(base_url, target_dir):
                     module_name = node.module.split('.')[0]
                     required_files.add(f"{module_name}.py")
             
-            # Also add any additional known files that might not be imported
-            additional_files = ['ggl_logging.py']
-            required_files.update(additional_files)
-            
             # Fetch each required file
             for filename in required_files:
                 try:
@@ -100,11 +97,12 @@ async def fetch_python_files(base_url, target_dir):
 
 # Fetch the ggl module files
 await fetch_python_files('${gglBaseUrl}', '/home/pyodide/ggl')
+await fetch_python_files('${ggasmBaseUrl}', '/home/pyodide/ggasm')
 
 # Add to Python path
 sys.path.insert(0, '/home/pyodide')
 
-# Test import
+# Test imports
 try:
     import ggl
     if not hasattr(ggl, 'circuit'):
@@ -112,6 +110,14 @@ try:
     print("GGL module imported successfully")
 except ImportError as e:
     print(f"Warning: Could not import ggl: {e}")
+
+try:
+    import ggasm
+    if not hasattr(ggasm, 'assemble'):
+        raise ImportError("ggasm loaded as empty namespace package — ggasn files may not have been fetched")
+    print("ggasm module imported successfully")
+except ImportError as e:
+    print(f"Warning: Could not import ggasm: {e}")
       `)
 
       isReady.value = true
@@ -127,7 +133,7 @@ except ImportError as e:
   }
 
   /**
-   * Execute Python code asynchronously
+    * Execute Python code asynchronously
    */
   async function runPython(code) {
     if (!pyodideInstance.value) {
@@ -178,7 +184,10 @@ except ImportError as e:
    * Execute a Python program in Pyodide with proper error handling
    * Uses compile() with PyCF_ALLOW_TOP_LEVEL_AWAIT to support await in generated code
    */
-  async function executePythonProgram(gglProgram, { stepHighlighting = true } = {}) {
+  async function executePythonProgram(
+    gglProgram,
+    { stepHighlighting = true, readHighlighting = false } = {}
+  ) {
     if (!pyodideInstance.value) {
       throw new Error('Pyodide not initialized. Call initialize() first.')
     }
@@ -191,6 +200,9 @@ ggl.callbacks.set_callback(js.window.__vueUpdateCallback)
 # Wire-highlight ('step') events are useful for an interactive run but flood the UI during a
 # batch test (hundreds of thousands of events), starving output-value and RAM-write updates.
 ggl.callbacks.set_step_enabled(${stepHighlighting ? 'True' : 'False'})
+# Instruction-fetch ('read') events drive the chipsROM live fetch highlight; only sent while a
+# Manual clock is stepped, never for an Auto clock or a test run.
+ggl.callbacks.set_read_enabled(${readHighlighting ? 'True' : 'False'})
 
 try:
     # Compile and execute with async support
@@ -247,6 +259,35 @@ except Exception as __e:
 __ggl_program
 `
     return await pyodideInstance.value.runPythonAsync(code)
+  }
+
+  /**
+   * Assembles .s source files with ggasm in the same Pyodide instance that runs ggl.
+   */
+  async function assembleFiles(files) {
+    if (!pyodideInstance.value) {
+      throw new Error('Pyodide not initialized. Call initialize() first.')
+    }
+    const code = `
+import json
+import ggasm
+__asm_files = [(f["name"], f["text"]) for f in json.loads(${JSON.stringify(JSON.stringify(files))})]
+try:
+    __p = ggasm.assemble_files(__asm_files)
+    __asm_result = {
+        "words": __p.words,
+        "labels": sorted(([n, a // 4] for n, a in __p.labels[__asm_files[0][0]].items()),
+                         key=lambda la: la[1]),
+        "wordLines": [stmt.line for _, _, stmt in __p.listing],
+    }
+except ggasm.AsmError as e:
+    __asm_result = {"diagnostics": [
+        {"filename": d.filename, "line": d.line, "column": d.column, "message": d.message}
+        for d in e.diagnostics
+    ]}
+json.dumps(__asm_result)
+`
+    return JSON.parse(await pyodideInstance.value.runPythonAsync(code))
   }
 
   /**
@@ -320,6 +361,7 @@ __ggl_program
     // Python execution
     executePythonProgram,
     generateProgramFromModel,
+    assembleFiles,
 
     // Simulation control
     stopSimulation,

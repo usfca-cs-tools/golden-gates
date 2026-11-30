@@ -105,7 +105,7 @@
         />
 
         <div
-          v-for="prop in componentSchema.properties.filter(p => !p.hidden)"
+          v-for="prop in visibleComponentProperties"
           :key="prop.name"
           class="property-group"
         >
@@ -163,6 +163,7 @@
             :min="prop.min || 0"
             :max="getMaxValue(prop)"
             :showButtons="prop.showButtons !== false"
+            :disabled="!!prop.disabled"
           />
 
           <!-- Base selector (Probe's schema entry sets includeAscii to also offer ASCII) -->
@@ -224,14 +225,29 @@
             @update:modelValue="updateProp('table', $event)"
           />
 
-          <!-- Memory data table for ROM/RAM -->
+          <!-- Memory data table for ROM/RAM/ChipsROM -->
           <MemoryDataTable
             v-else-if="prop.type === 'memory-data-table'"
-            :modelValue="getPropValue(prop.name, [])"
+            :modelValue="prop.padToAddressSpace ? paddedPropValue(prop.name) : getPropValue(prop.name, [])"
             :addressBits="getPropValue('addressBits', 4)"
-            :dataBits="getPropValue('dataBits', 8)"
+            :dataBits="prop.dataBits ?? getPropValue('dataBits', 8)"
             :editable="prop.editable !== false"
+            :fixedColumns="prop.columns ? (expanded ? prop.columns.expanded : prop.columns.collapsed) : 0"
             @update:modelValue="updateProp(prop.name, $event)"
+          />
+
+          <!-- RISCV Assembly language source view for ChipsROM -->
+          <AsmSourceView
+          v-else-if="prop.type === 'asm-source'"
+          :sources="getPropValue('sources', [])"
+          :words="getPropValue('words', [])"
+          :addressBits="getPropValue('addressBits', 6)"
+          :wordLines="getPropValue('wordLines', [])"
+          :status="importStatus"
+          :errors="importErrors"
+          :disabled="isRunning"
+          :key="component.id"
+          @import-file="handleImportFile"
           />
         </div>
       </div>
@@ -266,6 +282,8 @@ import Textarea from 'primevue/textarea'
 import Dropdown from 'primevue/dropdown'
 import Checkbox from 'primevue/checkbox'
 import ColorField from './ColorField.vue'
+import AsmSourceView from './AsmSourceView.vue'
+import { useChipsRomImport } from '../composables/useChipsRomImport'
 
 export default {
   name: 'ComponentInspector',
@@ -278,6 +296,7 @@ export default {
     TruthTableEditor,
     PythonIdentifierInput,
     MemoryDataTable,
+    AsmSourceView,
     Textarea,
     Dropdown,
     Checkbox,
@@ -301,9 +320,17 @@ export default {
     isRunning: {
       type: Boolean,
       default: false
+    },
+    expanded: {
+      type: Boolean,
+      default: false
     }
   },
   emits: ['update:component', 'update:circuit', 'action'],
+  setup() {
+    const { status: importStatus, importFile } = useChipsRomImport()
+    return { importStatus, importFile }
+  },
   data() {
     // Focus-return hint dismissal (issue #132), remembered via localStorage — following the
     // app's direct-localStorage convention (cf. useKeyboardShortcuts 'recentCommands').
@@ -314,7 +341,12 @@ export default {
     } catch (e) {
       focusHintDismissed = false
     }
-    return { focusHintDismissed }
+    return { focusHintDismissed, importErrors: [] }
+  },
+  watch: {
+    'component.id'() {
+      this.importErrors = []
+    }
   },
   computed: {
     componentSchema() {
@@ -328,6 +360,12 @@ export default {
     visibleCircuitProperties() {
       const props = this.circuit?.properties || {}
       return (this.circuitSchema?.properties || []).filter(
+        p => !p.hidden && !(typeof p.hiddenWhen === 'function' && p.hiddenWhen(props))
+      )
+    },
+    visibleComponentProperties() {
+      const props = this.component?.props || {}
+      return (this.componentSchema?.properties || []).filter(
         p => !p.hidden && !(typeof p.hiddenWhen === 'function' && p.hiddenWhen(props))
       )
     }
@@ -346,6 +384,11 @@ export default {
       // Return the actual value if it exists (including empty string)
       // Only use default if value is null or undefined
       return value !== null && value !== undefined ? value : defaultValue
+    },
+
+    paddedPropValue(propName) {
+      const words = this.getPropValue(propName, [])
+      return Array.from({ length: 1 << this.getPropValue('addressBits', 4) }, (_, i) => words[i] ?? 0)
     },
 
     getMaxValue(prop) {
@@ -425,7 +468,21 @@ export default {
         circuit: this.circuit,
         component: this.component
       })
-    }
+    },
+    // handle file import
+    async handleImportFile(file) {
+      const target = this.component
+      this.importErrors = []
+      const result = await this.importFile(file, target.props.addressBits, this.$t)
+      if (!result.ok) {
+        if (this.component?.id === target.id) this.importErrors = result.errors
+        return
+      }
+      this.$emit('update:component', {
+        ...target,
+        props: { ...target.props, sources: result.sources, words: result.words, wordLines: result.wordLines }
+      })
+    },
   }
 }
 </script>

@@ -1,6 +1,8 @@
 // Configuration for component properties shown in the inspector
 // Each entry defines the properties available for a component type
 
+import { showsListing } from '../composables/useViewMode'
+
 // Common property definitions that can be reused across components
 const commonProperties = {
   label: {
@@ -497,7 +499,45 @@ export const componentPropertySchema = {
       }
     ]
   },
-
+  // CHIPS ROM properties
+  chipsROM: {
+    title: 'CHIPS ROM Properties',
+    properties: [
+      {...commonProperties.label, default: 'ChipsROM'},
+      {
+        name: 'addressBits',
+        type: 'number',
+        label: 'Address Bits',
+        default: 6,
+        min: 1,
+        max: 16,
+        showButtons: true
+      },
+      {
+        name: 'dataBits',
+        type: 'number',
+        label: 'Data Bits',
+        default: 32,
+        disabled: true,
+        showButtons: false
+      },
+      {
+        name: 'sources',
+        label: 'Program',
+        type: 'asm-source'
+      },
+      {
+        name: 'words',
+        type: 'memory-data-table',
+        label: 'Instruction Words',
+        editable: false,
+        dataBits: 32,
+        padToAddressSpace: true,
+        columns: { collapsed: 2, expanded: 4 },
+        hiddenWhen: showsListing
+      }
+    ]
+  },
   // RAM properties
   ram: {
     title: 'RAM Properties',

@@ -36,8 +36,28 @@
     "merger": "Merger",
     "multiplexer": "Multiplexer",
     "schematic": "Schematic",
-    "rom": "ROM"
+    "rom": "ROM",
+    "chipsROM": "CHIPS ROM"
   },
+
+  "chipsROM": {
+    "noProgram": "no program",
+    "moreFiles": "{name} +{count}",
+    "emptyProgram": "{name} contains no instructions",
+    "overflow": "{name}: {words} instructions do not fit in {addressBits} address bits ({capacity} words)",
+    "importFailed": "Could not assemble {name}. See the console for details.",
+    "importButton": "Import…",
+    "loadingPython": "Loading Python…",
+    "assembling": "Assembling…",
+    "errorCount": "{count} error | {count} errors",
+    "dropHint": "Drop a .s file here",
+    "asmFilesOnly": "Only .s files can be imported",
+    "oneFileOnly": "Only one file per CHIPS ROM: imported {name}",
+    "view": { "separate": "Separate", "listing": "Listing" },
+    "reimportForListing": "Re-import to see the listing",
+    "pseudoContinuation": "Second word of a pseudo-instruction"
+  },
+
   "componentRegistry": {
     "addInput": "Add Input",
     "addOutput": "Add Output",
@@ -191,6 +211,7 @@
       "priorityEncoder": "Priority Encoder",
       "register": "Register",
       "rom": "ROM",
+      "chipsROM": "CHIPS ROM",
       "ram": "RAM",
       "adder": "Adder",
       "subtract": "Subtract",
@@ -267,7 +288,9 @@
       "testRowWidth": "Test row {row} has {actual} values, expected {expected}",
       "testFailed": "For {inputs}: expected {output}={expected}, got {actual}",
       "testNoClock": "This test uses 'stop when output reaches value', but the circuit has no clock",
-      "testStopNotReached": "Output '{name}' did not reach {value} within {cycles} cycles"
+      "testStopNotReached": "Output '{name}' did not reach {value} within {cycles} cycles",
+      "chipsRomNoProgram": "CHIPS ROM '{label}' has no program: import a .s file",
+      "chipsRomOverflow": "CHIPS ROM '{label}': {words} instructions do not fit in {addressBits} address bits ({capacity} words)."
     },
     "warnings": {
       "unusedInput": "Input '{inputName}' is not used",
