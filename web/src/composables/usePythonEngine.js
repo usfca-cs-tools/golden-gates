@@ -184,7 +184,10 @@ except ImportError as e:
    * Execute a Python program in Pyodide with proper error handling
    * Uses compile() with PyCF_ALLOW_TOP_LEVEL_AWAIT to support await in generated code
    */
-  async function executePythonProgram(gglProgram, { stepHighlighting = true } = {}) {
+  async function executePythonProgram(
+    gglProgram,
+    { stepHighlighting = true, readHighlighting = false } = {}
+  ) {
     if (!pyodideInstance.value) {
       throw new Error('Pyodide not initialized. Call initialize() first.')
     }
@@ -197,6 +200,9 @@ ggl.callbacks.set_callback(js.window.__vueUpdateCallback)
 # Wire-highlight ('step') events are useful for an interactive run but flood the UI during a
 # batch test (hundreds of thousands of events), starving output-value and RAM-write updates.
 ggl.callbacks.set_step_enabled(${stepHighlighting ? 'True' : 'False'})
+# Instruction-fetch ('read') events drive the chipsROM live fetch highlight; only sent while a
+# Manual clock is stepped, never for an Auto clock or a test run.
+ggl.callbacks.set_read_enabled(${readHighlighting ? 'True' : 'False'})
 
 try:
     # Compile and execute with async support

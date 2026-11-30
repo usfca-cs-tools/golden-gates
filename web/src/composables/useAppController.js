@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFileService, stripWireRuntime } from './useFileService'
 import { usePythonEngine } from './usePythonEngine'
@@ -34,6 +34,40 @@ export function deriveCircuitId(filename, used = null) {
 }
 
 /**
+ * Whether a run model contains a free-running clock: any `clock` whose mode is not 'manual'
+ * (ggl.view defaults a missing mode to auto), at the top level or inside a subcircuit the
+ * circuit actually instantiates. Subcircuit definitions that are merely available but not
+ * placed don't count. The chipsROM fetch highlight is only shown while stepping, so this
+ * decides whether the engine sends 'read' events at all.
+ */
+export function hasAutoClock(model) {
+  const defs = model?.schematicComponents || {}
+  const seen = new Set()
+  const walk = components =>
+    (components || []).some(c => {
+      if (c.type === 'clock') return (c.props?.mode ?? 'auto') !== 'manual'
+      if (c.type !== 'schematic-component') return false
+      const id = c.props?.circuitId
+      if (!id || seen.has(id)) return false
+      seen.add(id)
+      return walk(defs[id]?.circuit?.components)
+    })
+  return walk(model?.components)
+}
+
+/**
+ * Next live-fetch entry for a chipsROM, given the previous one (or undefined) and a 'read'
+ * payload. `jumpedFrom` marks the instruction a non-sequential step left: set when the
+ * address changes to anything but old + 1, cleared by a sequential step, kept when only
+ * `sel` changed (the address the user is looking at didn't move).
+ */
+export function nextLiveRead(prev, { address, sel }) {
+  if (!prev) return { address, sel, jumpedFrom: null }
+  if (address === prev.address) return { address, sel, jumpedFrom: prev.jumpedFrom }
+  return { address, sel, jumpedFrom: address !== prev.address + 1 ? prev.address : null }
+}
+
+/**
  * Circuit Operations - Business logic for circuit management
  * Provides controller layer functionality for circuit operations
  */
@@ -64,6 +98,10 @@ export function useAppController(circuitManager) {
   // True only while a Run Tests pass is in flight (a subset of isRunning), so the loading
   // indicator can say "Running tests..." instead of the generic "Running simulation...".
   const isRunningTests = ref(false)
+  // chipsROM live fetch state: js_id -> { address, sel, jumpedFrom }. Kept out of component
+  // props on purpose, so per-edge reads never reach undo snapshots, autosave or the .ggc.
+  // Filled by 'read' events while a Manual clock is stepped; cleared when the run ends.
+  const liveReads = reactive(new Map())
 
   // Advance a manual clock by one edge. Only meaningful while a simulation is running (the
   // engine's tick() is a no-op otherwise, but gating here avoids poking a stopped circuit0).
@@ -236,7 +274,10 @@ export function useAppController(circuitManager) {
       // are no per-subcircuit MEMFS modules to write). Wire-highlight events are suppressed
       // for a batch test run — they'd flood the UI and hide the RAM/output updates the user
       // is actually watching — but kept for an interactive Run.
-      await executePythonProgram(program, { stepHighlighting: mode !== 'test' })
+      await executePythonProgram(program, {
+        stepHighlighting: mode !== 'test',
+        readHighlighting: mode !== 'test' && !hasAutoClock(model)
+      })
     } catch (err) {
       console.error('Hierarchical circuit simulation error:', err)
 
@@ -256,6 +297,9 @@ export function useAppController(circuitManager) {
     } finally {
       isRunning.value = false
       isRunningTests.value = false
+      // One place covers Stop, a run-time error and the end of a test run. Not in
+      // stopSimulation: that only asks Python to stop, and a last batch can still arrive.
+      liveReads.clear()
     }
   }
 
@@ -346,6 +390,9 @@ export function useAppController(circuitManager) {
           case 'test':
             handleTestUpdate(canvasRef, component, value)
             break
+          case 'read':
+            handleReadUpdate(component, value)
+            break
           default:
             console.warn(`Unknown event type: ${eventType}`)
         }
@@ -355,6 +402,8 @@ export function useAppController(circuitManager) {
         } else if (eventType === 'error') {
           console.log(`Nested component error: ${componentId} = ${value} (no parent mapped)`)
         }
+        // A 'read' from a chipsROM inside a subcircuit carries the subcircuit definition's id
+        // (shared by every instance) and can't be shown in the inspector: drop it silently.
       }
     }
 
@@ -700,6 +749,14 @@ export function useAppController(circuitManager) {
   /**
    * Handle memory update events for RAM components
    */
+  /**
+   * Record a chipsROM instruction fetch for the inspector's live fetch highlight.
+   */
+  function handleReadUpdate(component, readData) {
+    if (component.type !== 'chipsROM') return
+    liveReads.set(component.id, nextLiveRead(liveReads.get(component.id), readData))
+  }
+
   function handleMemoryUpdate(canvasRef, component, memoryData) {
     if (component.type !== 'ram') {
       console.warn(`Memory update for non-RAM component: ${component.type}`)
@@ -1426,6 +1483,7 @@ export function useAppController(circuitManager) {
     // Simulation state
     isRunning,
     isRunningTests,
+    liveReads,
     isPyodideLoading,
     isPyodideReady,
     pyodideError,
