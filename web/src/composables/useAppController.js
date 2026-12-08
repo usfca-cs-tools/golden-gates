@@ -1,4 +1,4 @@
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFileService, stripWireRuntime } from './useFileService'
 import { usePythonEngine } from './usePythonEngine'
@@ -102,6 +102,53 @@ export function useAppController(circuitManager) {
   // props on purpose, so per-edge reads never reach undo snapshots, autosave or the .ggc.
   // Filled by 'read' events while a Manual clock is stepped; cleared when the run ends.
   const liveReads = reactive(new Map())
+  // Whether this run sends 'read' events: null until the run has built its model and decided
+  // (Pyodide load and program generation come first), then true/false; null again once it ends.
+  const readHighlightingOn = ref(null)
+
+  // Auto clock free-running → the pane shows a muted hint instead of marks. Only once the run
+  // is known to be unstepped (=== false), so a Manual run doesn't flash the hint while starting.
+  const fetchHintVisible = computed(
+    () => isRunning.value && !isRunningTests.value && readHighlightingOn.value === false
+  )
+
+  // chipsROM inspector stays on through canvas clicks.
+  // UI only: never touches readHighlighting, so toggling mid-run needs no Stop/Run.
+  const livePin = ref(null) // { circuitId, componentId } | null
+
+  // Pin componentId, or unpin it if it is already the pin. Pinning another ROM replaces the pin.
+  function toggleLiveFetch(componentId) {
+    if (!componentId) return
+    livePin.value =
+      livePin.value?.componentId === componentId &&
+      livePin.value?.circuitId === circuitManager.activeTabId.value
+        ? null
+        : { circuitId: circuitManager.activeTabId.value, componentId }
+  }
+
+  const pinnedComponent = computed(() => {
+    const pin = livePin.value
+    if (!pin || pin.circuitId !== circuitManager.activeTabId.value) return null
+    return (
+      circuitManager.allCircuits.value
+        .get(pin.circuitId)
+        ?.components?.find(c => c.id === pin.componentId) ?? null
+    )
+  })
+
+  // Drop the pin when its component is deleted or its tab is closed.
+  function pinStillValid(pin) {
+    if (!pin) return true
+    if (!circuitManager.openTabs.value.some(tab => tab.id === pin.circuitId)) return false
+    const circuit = circuitManager.allCircuits.value.get(pin.circuitId)
+    return !!circuit?.components?.some(c => c.id === pin.componentId)
+  }
+  watch(
+    () => pinStillValid(livePin.value),
+    ok => {
+      if (!ok) livePin.value = null
+    }
+  )
 
   // Advance a manual clock by one edge. Only meaningful while a simulation is running (the
   // engine's tick() is a no-op otherwise, but gating here avoids poking a stopped circuit0).
@@ -274,9 +321,11 @@ export function useAppController(circuitManager) {
       // are no per-subcircuit MEMFS modules to write). Wire-highlight events are suppressed
       // for a batch test run — they'd flood the UI and hide the RAM/output updates the user
       // is actually watching — but kept for an interactive Run.
+      const readHighlighting = mode !== 'test' && !hasAutoClock(model)
+      readHighlightingOn.value = readHighlighting
       await executePythonProgram(program, {
         stepHighlighting: mode !== 'test',
-        readHighlighting: mode !== 'test' && !hasAutoClock(model)
+        readHighlighting
       })
     } catch (err) {
       console.error('Hierarchical circuit simulation error:', err)
@@ -300,6 +349,8 @@ export function useAppController(circuitManager) {
       // One place covers Stop, a run-time error and the end of a test run. Not in
       // stopSimulation: that only asks Python to stop, and a last batch can still arrive.
       liveReads.clear()
+      readHighlightingOn.value = null
+
     }
   }
 
@@ -1474,6 +1525,11 @@ export function useAppController(circuitManager) {
         }
         break
 
+      // chipsROM inspector's Live fetch checkbox
+      case 'toggleLiveFetch':
+        toggleLiveFetch(event.component?.id)
+        break
+
       default:
         console.warn('Unknown inspector action:', action)
     }
@@ -1488,6 +1544,9 @@ export function useAppController(circuitManager) {
     isPyodideReady,
     pyodideError,
     pyodide,
+    fetchHintVisible,
+    pinnedComponent,
+    toggleLiveFetch,
 
     // Confirmation dialog
     showConfirmDialog,

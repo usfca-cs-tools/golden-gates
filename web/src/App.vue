@@ -75,13 +75,16 @@
             </button>
           </div>
           <ComponentInspector
-            :component="selectedComponent"
+            :component="inspectedComponent"
             :circuit="selectedCircuit"
             :is-running="isRunning"
             @update:component="updateComponent"
             @update:circuit="updateCircuit"
             @action="e => handleInspectorAction(e, $refs.canvas)"
             :expanded="inspectorExpanded"
+            :live-read="selectedLiveRead"
+            :fetch-hint-visible="fetchHintVisible"
+            :live-fetch-pinned="!!pinnedComponent"
           />
         </div>
 
@@ -173,6 +176,9 @@ export default {
       pyodideError,
       pyodide,
       showConfirmDialog,
+      liveReads,
+      fetchHintVisible,
+      pinnedComponent,
       confirmDialog
     } = circuitOperations
 
@@ -215,6 +221,9 @@ export default {
       pyodide,
       showConfirmDialog,
       confirmDialog,
+      liveReads,
+      fetchHintVisible,
+      pinnedComponent,
       setCommandActions
     }
   },
@@ -246,7 +255,14 @@ export default {
     projectName() {
       const dir = this.circuitManager.currentProjectDir.value
       return (dir && dir.split(/[\\/]/).filter(Boolean).pop()) || ''
-    }
+    },
+    inspectedComponent() {
+      return this.pinnedComponent ?? this.selectedComponent
+    },
+    selectedLiveRead() {
+      const id = this.inspectedComponent?.id
+      return id ? this.liveReads.get(id) ?? null : null
+    },
   },
   methods: {
     // Component insertion from the sidebar (@insert). Records the last insert so the "Again"
@@ -768,13 +784,15 @@ export default {
         /* localStorage unavailable — visibility just won't persist */
       }
     },
-    'selectedComponent.id'(newId, oldId) {
+    // Keyed on what the inspector shows (not the raw selection), so a click elsewhere while
+    // a chipsROM is pinned doesn't collapse the pane under it.
+    'inspectedComponent.id'(newId, oldId) {
       if (newId === oldId) return
       if (this.inspectorExpandedBeforeSelect !== null) {
         this.inspectorExpanded = this.inspectorExpandedBeforeSelect
         this.inspectorExpandedBeforeSelect = null
       }
-      const config = this.selectedComponent && componentRegistry[this.selectedComponent.type]
+      const config = this.inspectedComponent && componentRegistry[this.inspectedComponent.type]
       if (config?.prefersWideInspector) {
         this.inspectorExpandedBeforeSelect = this.inspectorExpanded
         this.inspectorExpanded = true

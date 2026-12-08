@@ -10,6 +10,8 @@ vi.mock('vue-i18n', () => ({
 }))
 
 let runModel = { components: [], schematicComponents: {} }
+// Called while the program is generated, before the run has decided readHighlighting.
+let onGenerate = () => {}
 
 vi.mock('@/composables/useFileService', () => ({
   useFileService: () => ({
@@ -33,7 +35,10 @@ vi.mock('@/composables/usePythonEngine', () => ({
     error: ref(null),
     pyodide: ref(null),
     executePythonProgram: mockExecute,
-    generateProgramFromModel: vi.fn(async () => 'program'),
+    generateProgramFromModel: vi.fn(async () => {
+      onGenerate()
+      return 'program'
+    }),
     stopSimulation: vi.fn(),
     stepClock: vi.fn()
   })
@@ -223,5 +228,150 @@ describe('useAppController - liveReads', () => {
 
     expect(during).toBe(1)
     expect(app.liveReads.size).toBe(0)
+  })
+
+  // The pane's "Fetch highlight shows while stepping" hint: on only while an Auto clock runs.
+  const hintDuring = async mode => {
+    let during
+    mockExecute.mockImplementation(async () => {
+      during = app.fetchHintVisible.value
+    })
+    await app.runCircuitSimulationWithHierarchy(canvasRef, mode)
+    return during
+  }
+
+  it('shows the fetch hint during an Auto-clock run', async () => {
+    runModel = { components: [clock('auto')], schematicComponents: {} }
+    expect(await hintDuring('run')).toBe(true)
+  })
+
+  it('hides the fetch hint during a Manual-clock run, where marks show instead', async () => {
+    expect(await hintDuring('run')).toBe(false)
+  })
+
+  it('hides the fetch hint during a test run, even with an Auto clock', async () => {
+    runModel = { components: [clock('auto')], schematicComponents: {} }
+    expect(await hintDuring('test')).toBe(false)
+  })
+
+  it('does not flash the hint while a run is starting (Manual or Auto)', async () => {
+    const seen = []
+    onGenerate = () => seen.push(app.fetchHintVisible.value)
+    try {
+      await hintDuring('run')
+      runModel = { components: [clock('auto')], schematicComponents: {} }
+      const duringAuto = await hintDuring('run')
+      expect(seen).toEqual([false, false])
+      expect(duringAuto).toBe(true)
+    } finally {
+      onGenerate = () => {}
+    }
+  })
+
+  it('hides the fetch hint when stopped, before and after a run', async () => {
+    runModel = { components: [clock('auto')], schematicComponents: {} }
+    expect(app.fetchHintVisible.value).toBe(false)
+    await hintDuring('run')
+    expect(app.fetchHintVisible.value).toBe(false)
+  })
+})
+
+// Live fetch pin (§11.7): which chipsROM the inspector stays on. UI only.
+describe('useAppController - Live fetch pin', () => {
+  let app
+  let manager
+  const chipsA = { id: 'chips_a', type: 'chipsROM', props: {} }
+  const chipsB = { id: 'chips_b', type: 'chipsROM', props: {} }
+
+  beforeEach(() => {
+    mockExecute.mockReset()
+    manager = {
+      allCircuits: ref(
+        new Map([
+          ['circuit_1', { id: 'circuit_1', components: [chipsA, chipsB] }],
+          ['circuit_2', { id: 'circuit_2', components: [] }]
+        ])
+      ),
+      availableComponents: ref(new Map()),
+      activeTabId: ref('circuit_1'),
+      activeCircuit: ref(null),
+      currentProjectDir: ref(null),
+      openTabs: ref([{ id: 'circuit_1' }, { id: 'circuit_2' }]),
+      getCircuit: vi.fn(),
+      exportState: () => ({ nextCircuitId: 1 }),
+      projectCircuitFiles: ref([])
+    }
+    app = useAppController(manager)
+  })
+
+  const toggle = component => app.handleInspectorAction({ action: 'toggleLiveFetch', component })
+  const flush = () => new Promise(r => setTimeout(r))
+
+  it('starts unpinned', () => {
+    expect(app.pinnedComponent.value).toBeNull()
+  })
+
+  it('pins through the inspector action, and a second toggle unpins', () => {
+    toggle(chipsA)
+    expect(app.pinnedComponent.value).toEqual(chipsA)
+    toggle(chipsA)
+    expect(app.pinnedComponent.value).toBeNull()
+  })
+
+  it('holds one pin at a time: pinning another ROM replaces it', () => {
+    toggle(chipsA)
+    toggle(chipsB)
+    expect(app.pinnedComponent.value).toEqual(chipsB)
+  })
+
+  it('ignores a toggle with no component', () => {
+    toggle(undefined)
+    expect(app.pinnedComponent.value).toBeNull()
+  })
+
+  it('is null on another tab and comes back on return', () => {
+    toggle(chipsA)
+    manager.activeTabId.value = 'circuit_2'
+    expect(app.pinnedComponent.value).toBeNull()
+    manager.activeTabId.value = 'circuit_1'
+    expect(app.pinnedComponent.value).toEqual(chipsA)
+  })
+
+  it('clears when the pinned component is deleted', async () => {
+    toggle(chipsA)
+    manager.allCircuits.value.get('circuit_1').components.splice(0, 1)
+    await flush()
+    expect(app.pinnedComponent.value).toBeNull()
+    manager.allCircuits.value.get('circuit_1').components.unshift(chipsA) // same id back: still unpinned
+    expect(app.pinnedComponent.value).toBeNull()
+  })
+
+  it("clears when the pinned component's tab is closed", async () => {
+    toggle(chipsA)
+    manager.openTabs.value.splice(0, 1)
+    await flush()
+    manager.openTabs.value.unshift({ id: 'circuit_1' })
+    expect(app.pinnedComponent.value).toBeNull()
+  })
+
+  it('toggling mid-run does not restart the engine or change readHighlighting', async () => {
+    runModel = { components: [clock('manual')], schematicComponents: {} }
+    const canvasRef = {
+      components: [chipsA],
+      wires: [],
+      wireJunctions: [],
+      updateComponent: vi.fn(),
+      clearAllNotifications: vi.fn(),
+      showErrorNotification: vi.fn()
+    }
+    let duringPinned
+    mockExecute.mockImplementation(async () => {
+      toggle(chipsA)
+      duringPinned = app.pinnedComponent.value
+    })
+    await app.runCircuitSimulationWithHierarchy(canvasRef, 'run')
+    expect(duringPinned).toEqual(chipsA)
+    expect(mockExecute).toHaveBeenCalledTimes(1)
+    expect(mockExecute.mock.calls[0][1]).toMatchObject({ readHighlighting: true })
   })
 })

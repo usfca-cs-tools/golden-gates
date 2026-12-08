@@ -69,6 +69,12 @@
   --color-error: #ef4444;
   --color-info: #3b82f6;
 
+  /* chipsROM live fetch highlight current instruction and the one jumped from */
+  --fetch-current: #dc2626;
+  --fetch-current-bg: #fee2e2;
+  --fetch-jumped-from: #ca8a04;
+  --fetch-jumped-from-bg: #fef9c3;
+
   /* Brand colors */
   --color-brand-primary: #00543c; /* USF Green */
   --color-brand-secondary: #ffcc02; /* USF Gold */
@@ -151,6 +157,12 @@
     --color-warning: #fbbf24;
     --color-error: #f87171;
     --color-info: #60a5fa;
+
+    /* chipsROM live fetch highlight - dark mode */
+    --fetch-current: #f87171;
+    --fetch-current-bg: rgba(239, 68, 68, 0.25);
+    --fetch-jumped-from: #facc15;
+    --fetch-jumped-from-bg: rgba(234, 179, 8, 0.2);
 
     /* Brand colors - same in dark mode */
     --color-brand-primary: #006b4d; /* Lighter USF Green for dark mode */

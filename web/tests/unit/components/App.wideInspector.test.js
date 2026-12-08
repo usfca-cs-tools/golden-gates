@@ -10,7 +10,8 @@ import App from '@/App.vue'
 const select = (ctx, type) => {
   const oldId = ctx.selectedComponent?.id
   ctx.selectedComponent = type ? { id: `${type}-${++ctx.n}`, type } : null
-  App.watch['selectedComponent.id'].call(ctx, ctx.selectedComponent?.id, oldId)
+  ctx.inspectedComponent = ctx.selectedComponent // no pin in these tests
+  App.watch['inspectedComponent.id'].call(ctx, ctx.selectedComponent?.id, oldId)
 }
 const start = inspectorExpanded => ({
   inspectorExpanded,
@@ -53,7 +54,7 @@ describe('inspector auto-expand', () => {
     const ctx = start(false)
     select(ctx, 'chipsROM')
     ctx.inspectorExpanded = false
-    App.watch['selectedComponent.id'].call(ctx, ctx.selectedComponent.id, ctx.selectedComponent.id)
+    App.watch['inspectedComponent.id'].call(ctx, ctx.selectedComponent.id, ctx.selectedComponent.id)
     expect(ctx.inspectorExpanded).toBe(false)
   })
 

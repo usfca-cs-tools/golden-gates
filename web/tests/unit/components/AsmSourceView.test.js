@@ -7,7 +7,10 @@ const t = (key, fields) =>
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t }) }))
 
 import AsmSourceView from '@/components/AsmSourceView.vue'
+import AsmListingView from '@/components/AsmListingView.vue'
 import { useViewMode } from '@/composables/useViewMode'
+
+const { setViewMode } = useViewMode()
 
 const SOURCE = { name: 'fib_rec_s.s', text: 'li a0, 5\nret\n' }
 const asmFile = name => new File(['nop\n'], name)
@@ -161,6 +164,18 @@ describe('AsmSourceView listing', () => {
     expect(wrapper.find('.asm-listing').exists()).toBe(true)
     expect(wrapper.find('pre.asm-source').exists()).toBe(false)
   })
+
+  it('passes fetch marks through to the listing', () => {
+    setViewMode('listing')
+    const fetchMarks = { current: 1, jumpedFrom: null, currentLine: 2, jumpedLine: null, dim: false, pastEnd: false }
+    const wrapper = mountView({ wordLines: [1, 2], fetchMarks })
+    expect(wrapper.findComponent(AsmListingView).props('fetchMarks')).toEqual(fetchMarks)
+  })
+
+  it('gives the listing null fetch marks by default', () => {
+    setViewMode('listing')
+    expect(mountView({ wordLines: [1, 2] }).findComponent(AsmListingView).props('fetchMarks')).toBeNull()
+  })
 })
 
 
@@ -218,4 +233,49 @@ describe('AsmSourceView view toggle', () => {
   })
 })
 
+describe('AsmSourceView Separate-mode fetch marks', () => {
+  const TEXT = 'li a0, 5\nli a1, 1\nret\n'
+  beforeEach(() => setViewMode('separate'))
 
+  const lineMarks = wrapper =>
+    wrapper.findAll('.asm-line').map(l => l.classes().find(c => c.startsWith('fetch-')) ?? '')
+  const mountSeparate = fetchMarks =>
+    mountView({ sources: [{ name: 'a.s', text: TEXT }], words: [1, 2, 3], wordLines: [1, 2, 3], fetchMarks })
+  const marks = over => ({
+    current: null, jumpedFrom: null, currentLine: null, jumpedLine: null, dim: false, pastEnd: false, ...over
+  })
+
+  it('keeps the source text verbatim, one span per line', () => {
+    const wrapper = mountSeparate(null)
+    expect(wrapper.find('pre.asm-source').text()).toBe(TEXT.trimEnd())
+    expect(wrapper.findAll('.asm-line').map(l => l.text())).toEqual(['li a0, 5', 'li a1, 1', 'ret'])
+  })
+
+  it('marks no line without fetchMarks', () => {
+    expect(lineMarks(mountSeparate(null))).toEqual(['', '', ''])
+  })
+
+  it('marks the current and jumped-from lines (1-based)', () => {
+    expect(lineMarks(mountSeparate(marks({ current: 2, currentLine: 3, jumpedFrom: 0, jumpedLine: 1 })))).toEqual([
+      'fetch-jumped-from', '', 'fetch-current'
+    ])
+  })
+
+  it('dims the current line when sel = 0', () => {
+    expect(lineMarks(mountSeparate(marks({ current: 1, currentLine: 2, dim: true })))).toEqual(['', 'fetch-dim', ''])
+  })
+
+  it('marks no line past the program (currentLine null)', () => {
+    expect(lineMarks(mountSeparate(marks({ current: 5, pastEnd: true })))).toEqual(['', '', ''])
+  })
+})
+
+describe('AsmSourceView fetch hint', () => {
+  it('shows the stepping hint while an Auto clock runs', () => {
+    expect(mountView({ fetchHintVisible: true }).find('.asm-hint').text()).toBe('chipsROM.fetchHintStepping')
+  })
+
+  it('shows no hint otherwise', () => {
+    expect(mountView().find('.asm-hint').exists()).toBe(false)
+  })
+})

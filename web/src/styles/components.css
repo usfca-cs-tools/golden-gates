@@ -343,3 +343,37 @@
 .has-error.error-pulse {
   animation: errorPulse 1.5s ease-in-out infinite;
 }
+
+/* chipsROM live fetch highlights (listing rows, source lines). */
+.fetch-current,
+tr.fetch-current > td {
+  background: var(--fetch-current-bg);
+}
+
+.fetch-jumped-from,
+tr.fetch-jumped-from > td {
+  background: var(--fetch-jumped-from-bg);
+}
+
+.fetch-jumped-from:not(tr),
+tr.fetch-jumped-from > td:first-child {
+  box-shadow: inset 3px 0 0 var(--fetch-jumped-from);
+}
+
+.fetch-dim:not(tr) {
+  outline: 1px dashed var(--fetch-current);
+  outline-offset: -1px;
+}
+
+tr.fetch-dim > td {
+  border-top: 1px dashed var(--fetch-current);
+  border-bottom: 1px dashed var(--fetch-current);
+}
+
+/* chipsROM inspector: Live fetch pin toggle (§11.7) */
+.live-fetch-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}

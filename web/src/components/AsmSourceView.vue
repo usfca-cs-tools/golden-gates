@@ -46,6 +46,8 @@
       {{ overflowMessage }}
     </p>
     <p v-if="notice" class="asm-warning">{{ notice }}</p>
+    <!-- Live fetch marks only show while stepping; say so instead of showing nothing (§11.2) -->
+    <p v-if="fetchHintVisible" class="asm-hint">{{ $t('chipsROM.fetchHintStepping') }}</p>
 
     <div
       class="asm-drop-zone"
@@ -55,8 +57,12 @@
       @drop.prevent="handleDrop"
     >
     <AsmListingView v-if="showListing" class="asm-source"
-                    :source="source" :words="words" :word-lines="wordLines" :address-bits="addressBits" />
-    <pre v-else-if="source" class="asm-source">{{ source.text }}</pre>
+                    :source="source" :words="words" :word-lines="wordLines" :address-bits="addressBits"
+                    :fetch-marks="fetchMarks" />
+    <!-- Separate mode: one span per line so the live fetch mark can land on a line.-->
+    <pre v-else-if="source" class="asm-source"><template
+      v-for="(text, i) in sourceLines" :key="i"><span class="asm-line"
+      :class="lineClass(fetchMarks, i + 1)">{{ text }}</span>{{ '\n' }}</template></pre>
     <p v-else class="asm-drop-hint">{{ $t('chipsROM.dropHint') }}</p>
     </div>
   </div>
@@ -67,6 +73,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AsmListingView from './AsmListingView.vue'
 import { useViewMode, hasListing } from '../composables/useViewMode'
+import { lineClass } from '../utils/fetchHighlights'
 
 
 const props = defineProps({
@@ -94,10 +101,12 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
-  wordLines: { 
+  wordLines: {
     type: Array,
-    default: () => [] 
-  }
+    default: () => []
+  },
+  fetchMarks: { type: Object, default: null },
+  fetchHintVisible: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['import-file'])
@@ -116,6 +125,11 @@ const notice = ref('')
 // Computed
 // One file per component for now; sources stays an array so saved files don't change.
 const source = computed(() => props.sources[0])
+const sourceLines = computed(() => {
+  const lines = (source.value?.text ?? '').split(/\r?\n/)
+  if (lines.at(-1) === '') lines.pop()
+  return lines
+})
 const { viewMode, setViewMode } = useViewMode()
 const listingAvailable = computed(() => hasListing(props))
 const showListing = computed(() => viewMode.value === 'listing' && listingAvailable.value)
@@ -273,6 +287,10 @@ function handleDrop(event) {
   color: var(--color-warning);
 }
 
+.asm-hint {
+  color: var(--color-text-muted);
+}
+
 .asm-errors {
   color: var(--color-error);
 }
@@ -307,6 +325,12 @@ function handleDrop(event) {
   font-family: monospace;
   font-size: 0.75rem;
   color: var(--color-text-primary);
+}
+
+/* Full-width line box so a highlight spans the line, not just its text */
+.asm-line {
+  display: inline-block;
+  min-width: 100%;
 }
 
 .asm-drop-hint {
