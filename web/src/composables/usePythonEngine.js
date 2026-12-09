@@ -193,7 +193,7 @@ except ImportError as e:
     }
 
     const pythonExecutionCode = `
-# Register the Vue update callback with the ggl engine.
+# Register the Vue update callback with the ggl engine. 
 import js
 import ggl.callbacks
 ggl.callbacks.set_callback(js.window.__vueUpdateCallback)

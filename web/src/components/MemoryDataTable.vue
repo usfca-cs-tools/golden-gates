@@ -44,7 +44,9 @@
       <table class="memory-table">
         <tbody>
           <tr v-for="row in numRows" :key="row">
-            <td v-for="col in columns" :key="col" class="memory-cell" :style="{ minWidth: cellMinWidth }">
+            <!-- chipsROM live fetch mark -->
+            <td v-for="col in columns" :key="col" class="memory-cell" :style="{ minWidth: cellMinWidth }"
+                :class="addressClass(fetchMarks, (row - 1) * columns + (col - 1))">
               <div class="cell-address">
                 {{ formatAddress((row - 1) * columns + (col - 1)) }}
               </div>
@@ -79,6 +81,7 @@ import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
 import BaseSelector from './BaseSelector.vue'
+import { addressClass } from '../utils/fetchHighlights'
 
 const props = defineProps({
   modelValue: {
@@ -106,7 +109,8 @@ const props = defineProps({
   fixedColumns: {
     type: Number,
     default: 0
-  }
+  },
+  fetchMarks: { type: Object, default: null }
 })
 
 const emit = defineEmits(['update:modelValue'])
@@ -452,6 +456,21 @@ function parseJsonFile(text) {
   min-width: 5rem; /* Ensure space for 8 hex characters (FFFFFFFF) */
   background: var(--color-component-fill);
   min-height: 3rem;
+}
+
+/* chipsROM live fetch marks.*/
+.memory-cell.fetch-current {
+  background: var(--fetch-current-bg);
+}
+
+.memory-cell.fetch-jumped-from {
+  background: var(--fetch-jumped-from-bg);
+  box-shadow: inset 3px 0 0 var(--fetch-jumped-from);
+}
+
+.memory-cell.fetch-dim {
+  outline: 1px dashed var(--fetch-current);
+  outline-offset: -2px;
 }
 
 .cell-address {

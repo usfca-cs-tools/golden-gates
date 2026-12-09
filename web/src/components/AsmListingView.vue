@@ -1,7 +1,8 @@
 <template>
   <table class="asm-listing">
     <tbody>
-      <tr v-for="row in rows" :key="row.key" :class="`row-${row.kind}`">
+      <tr v-for="row in rows" :key="row.key"
+          :class="[`row-${row.kind}`, row.address != null && addressClass(fetchMarks, row.address)]">
         <td v-if="row.kind === 'header'" colspan="3" class="listing-header">{{ row.name }}</td>
         <template v-else-if="row.kind === 'label'">
           <td class="listing-addr"></td>
@@ -18,6 +19,12 @@
           </td>
         </template>
       </tr>
+      <tr v-if="fetchMarks?.pastEnd" class="row-past-end"
+          :class="addressClass(fetchMarks, fetchMarks.current)">
+        <td class="listing-addr">{{ formatAddress(fetchMarks.current) }}</td>
+        <td class="listing-word">{{ formatWord(0) }}</td>
+        <td class="listing-muted">{{ $t('chipsROM.pastEnd') }}</td>
+      </tr>
     </tbody>
   </table>
 </template>
@@ -25,12 +32,14 @@
 <script setup>
 import { computed } from 'vue'
 import { buildListingRows } from '../utils/asmListing'
+import { addressClass } from '../utils/fetchHighlights'
 
 const props = defineProps({
   source: { type: Object, default: null },
   words: { type: Array, default: () => [] },
   wordLines: { type: Array, default: () => [] },
-  addressBits: { type: Number, default: 6 }
+  addressBits: { type: Number, default: 6 },
+  fetchMarks: { type: Object, default: null }
 })
 
 const rows = computed(() => buildListingRows(props.source, props.words, props.wordLines))

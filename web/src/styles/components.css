@@ -344,11 +344,36 @@
   animation: errorPulse 1.5s ease-in-out infinite;
 }
 
-/* Full-window overlays sit on top of the toolbar, which is the window drag region in the macOS
-   desktop app (issue #141). Exempt them so a click on the backdrop reaches the overlay instead of
-   dragging the window. No effect outside Electron. */
-.modal-overlay,
-.browser-compatibility-overlay,
-.compatibility-checking {
-  -webkit-app-region: no-drag;
+/* chipsROM live fetch highlights (listing rows, source lines). */
+.fetch-current,
+tr.fetch-current > td {
+  background: var(--fetch-current-bg);
+}
+
+.fetch-jumped-from,
+tr.fetch-jumped-from > td {
+  background: var(--fetch-jumped-from-bg);
+}
+
+.fetch-jumped-from:not(tr),
+tr.fetch-jumped-from > td:first-child {
+  box-shadow: inset 3px 0 0 var(--fetch-jumped-from);
+}
+
+.fetch-dim:not(tr) {
+  outline: 1px dashed var(--fetch-current);
+  outline-offset: -1px;
+}
+
+tr.fetch-dim > td {
+  border-top: 1px dashed var(--fetch-current);
+  border-bottom: 1px dashed var(--fetch-current);
+}
+
+/* chipsROM inspector: Live fetch pin toggle (§11.7) */
+.live-fetch-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
 }

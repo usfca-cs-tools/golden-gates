@@ -234,11 +234,21 @@
             :editable="prop.editable !== false"
             :fixedColumns="prop.columns ? (expanded ? prop.columns.expanded : prop.columns.collapsed) : 0"
             @update:modelValue="updateProp(prop.name, $event)"
+            :fetchMarks="fetchMarks"
           />
 
           <!-- RISCV Assembly language source view for ChipsROM -->
+          <template v-else-if="prop.type === 'asm-source'">
+          <div class="live-fetch-toggle">
+            <Checkbox
+              inputId="live-fetch"
+              :modelValue="liveFetchPinned"
+              :binary="true"
+              @update:modelValue="handleAction('toggleLiveFetch')"
+            />
+            <label for="live-fetch">{{ $t('chipsROM.liveFetch') }}</label>
+          </div>
           <AsmSourceView
-          v-else-if="prop.type === 'asm-source'"
           :sources="getPropValue('sources', [])"
           :words="getPropValue('words', [])"
           :addressBits="getPropValue('addressBits', 6)"
@@ -248,7 +258,10 @@
           :disabled="isRunning"
           :key="component.id"
           @import-file="handleImportFile"
+          :fetchMarks="fetchMarks"
+          :fetchHintVisible="fetchHintVisible"
           />
+          </template>
         </div>
       </div>
 
@@ -284,6 +297,8 @@ import Checkbox from 'primevue/checkbox'
 import ColorField from './ColorField.vue'
 import AsmSourceView from './AsmSourceView.vue'
 import { useChipsRomImport } from '../composables/useChipsRomImport'
+import { fetchHighlights } from '../utils/fetchHighlights'
+
 
 export default {
   name: 'ComponentInspector',
@@ -322,6 +337,19 @@ export default {
       default: false
     },
     expanded: {
+      type: Boolean,
+      default: false
+    },
+        liveRead: {
+      type: Object,
+      default: null
+    },
+    fetchHintVisible: {
+      type: Boolean,
+      default: false
+    },
+    // chipsROM Live fetch pin 
+    liveFetchPinned: {
       type: Boolean,
       default: false
     }
@@ -368,7 +396,15 @@ export default {
       return (this.componentSchema?.properties || []).filter(
         p => !p.hidden && !(typeof p.hiddenWhen === 'function' && p.hiddenWhen(props))
       )
-    }
+    },
+    fetchMarks() {
+      if (this.component?.type !== 'chipsROM') return null
+      return fetchHighlights(
+        this.liveRead,
+        this.getPropValue('wordLines', []),
+        this.getPropValue('words', []).length
+      )
+    },
   },
   methods: {
     dismissFocusHint() {

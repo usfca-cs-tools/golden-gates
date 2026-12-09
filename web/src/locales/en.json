@@ -55,7 +55,10 @@
     "oneFileOnly": "Only one file per CHIPS ROM: imported {name}",
     "view": { "separate": "Separate", "listing": "Listing" },
     "reimportForListing": "Re-import to see the listing",
-    "pseudoContinuation": "Second word of a pseudo-instruction"
+    "pseudoContinuation": "Second word of a pseudo-instruction",
+    "pastEnd": "past end of program",
+    "liveFetch": "Live fetch",
+    "fetchHintStepping": "Fetch highlight shows while stepping a Manual clock"
   },
 
   "componentRegistry": {
