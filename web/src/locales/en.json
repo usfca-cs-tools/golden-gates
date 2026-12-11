@@ -121,7 +121,12 @@
     "confirmClear": "Clear the circuit?",
     "confirmClearMessage": "This will start from a clean sheet, including autosaved circuits.",
     "unsavedChanges": "You have unsaved changes",
-    "unsavedChangesMessage": "If you close, changes since your last save will be lost"
+    "unsavedChangesMessage": "If you close, changes since your last save will be lost",
+    "saveChangesBeforeClosing": "Save changes to “{name}” before closing?",
+    "saveChangesDetail": "Your circuit has unsaved changes. Anything not saved is not written to your project files, so it will not be committed or graded.",
+    "save": "Save",
+    "dontSave": "Don't Save",
+    "yes": "Yes"
   },
   "autosave": {
     "restoreTitle": "Restore Previous Work?",

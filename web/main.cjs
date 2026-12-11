@@ -692,6 +692,30 @@ ipcMain.handle('open-project', async (event, dirPath) => {
   return { dirPath, files }
 })
 
+// Native message box for renderer confirmations (e.g. closing a circuit tab with unsaved
+// changes), shown as a sheet on the asking window — the same look as the save-on-quit prompt.
+// Resolves to the index of the chosen button.
+const MESSAGE_BOX_TYPES = new Set(['none', 'info', 'error', 'question', 'warning'])
+ipcMain.handle('show-message-box', async (event, options = {}) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  const buttons = Array.isArray(options.buttons) ? options.buttons.map(String).slice(0, 4) : []
+  if (buttons.length === 0) buttons.push('OK')
+  const index = i => (Number.isInteger(i) && i >= 0 && i < buttons.length ? i : undefined)
+  const boxOptions = {
+    type: MESSAGE_BOX_TYPES.has(options.type) ? options.type : 'none',
+    buttons,
+    defaultId: index(options.defaultId) ?? 0,
+    cancelId: index(options.cancelId) ?? buttons.length - 1,
+    message: String(options.message ?? ''),
+    detail: options.detail != null ? String(options.detail) : undefined,
+    noLink: true
+  }
+  const { response } = win
+    ? await dialog.showMessageBox(win, boxOptions)
+    : await dialog.showMessageBox(boxOptions)
+  return response
+})
+
 // Can this window use `dirPath` as its project folder (Save As)? False — after showing the
 // "Folder already open" message — when another window has it open.
 ipcMain.handle('check-project-dir-available', async (event, dirPath) => {

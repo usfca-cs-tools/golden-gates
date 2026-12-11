@@ -94,6 +94,13 @@ export default {
           message: t('dialogs.unsavedChangesMessage'),
           type: 'warning',
           acceptLabel: t('ui.closeWithoutSaving'),
+          // Desktop: offer Save / Don't Save / Cancel, like closing the window (App adds onSave)
+          save: {
+            message: t('dialogs.saveChangesBeforeClosing', {
+              name: props.circuitManager.getCircuit(circuitId)?.name || ''
+            }),
+            detail: t('dialogs.saveChangesDetail')
+          },
           onAccept: () => {
             emit('closeTab', circuitId)
           },

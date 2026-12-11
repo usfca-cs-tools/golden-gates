@@ -1446,9 +1446,73 @@ export function useAppController(circuitManager) {
   }
 
   /**
-   * Show confirmation dialog
+   * Show confirmation dialog. In the desktop app this is a native message box (the same look
+   * as the save-on-quit prompt); in the browser it's the in-page ConfirmationDialog.
+   *
+   * `save` ({ message, detail, onSave }) turns the native box into a Save / Don't Save / Cancel
+   * prompt: Save runs onSave() and continues with onAccept only if it resolves true; Don't Save
+   * goes straight to onAccept. The browser dialog ignores it and keeps its two buttons.
    */
-  function showConfirmation({
+  function showConfirmation(options) {
+    if (window.electronAPI?.showMessageBox) {
+      showNativeConfirmation(options).catch(err => {
+        console.error('Native dialog failed, falling back to in-page dialog:', err)
+        showInPageConfirmation(options)
+      })
+    } else {
+      showInPageConfirmation(options)
+    }
+  }
+
+  async function showNativeConfirmation({
+    title,
+    message,
+    type = 'warning',
+    acceptLabel,
+    showCancel = true,
+    onAccept,
+    onReject,
+    save
+  }) {
+    const accept = onAccept || (() => {})
+    const reject = onReject || (() => {})
+
+    if (save) {
+      const response = await window.electronAPI.showMessageBox({
+        type: 'warning',
+        message: save.message,
+        detail: save.detail,
+        buttons: [t('dialogs.save'), t('dialogs.dontSave'), t('commonButtons.cancel')],
+        defaultId: 0,
+        cancelId: 2
+      })
+      if (response === 0) {
+        if (save.onSave && (await save.onSave())) accept()
+        else reject()
+      } else if (response === 1) {
+        accept()
+      } else {
+        reject()
+      }
+      return
+    }
+
+    const buttons = [acceptLabel || t('dialogs.yes')]
+    if (showCancel) buttons.push(t('commonButtons.cancel'))
+    const response = await window.electronAPI.showMessageBox({
+      type: type === 'info' ? 'info' : 'warning',
+      message: title,
+      detail: message,
+      buttons,
+      // Return picks Cancel for warnings (the safe choice), the action for info messages.
+      defaultId: showCancel && type !== 'info' ? 1 : 0,
+      cancelId: buttons.length - 1
+    })
+    if (response === 0) accept()
+    else reject()
+  }
+
+  function showInPageConfirmation({
     title,
     message,
     type = 'warning',

@@ -17,7 +17,7 @@
         :circuitManager="circuitManager"
         @switchToTab="switchToTab"
         @closeTab="handleCloseTab"
-        @showConfirmation="showConfirmation"
+        @showConfirmation="showTabConfirmation"
         @toggleInspector="inspectorVisible = !inspectorVisible"
         @toggleSidebar="sidebarVisible = !sidebarVisible"
       />
@@ -348,6 +348,24 @@ export default {
         if (component) {
           this.$refs.canvas.addComponentAtSmartPosition('schematic-component', component.props)
         }
+      }
+    },
+
+    // Tab-close confirmations: let the desktop prompt's Save button save the project.
+    showTabConfirmation(options) {
+      this.showConfirmation(
+        options.save
+          ? { ...options, save: { ...options.save, onSave: () => this.saveAll() } }
+          : options
+      )
+    },
+
+    // Save every changed circuit; resolves true only if the save succeeded.
+    async saveAll() {
+      try {
+        return (await this.saveCircuit(this.$refs.canvas)) !== false
+      } catch {
+        return false
       }
     },
 
@@ -778,13 +796,7 @@ export default {
     if (window.electronAPI) {
       window.__ggHasUnsavedChanges = () =>
         [...this.circuitManager.allCircuits.value.values()].some(c => c.hasUnsavedChanges)
-      window.__ggSaveAll = async () => {
-        try {
-          return (await this.saveCircuit(this.$refs.canvas)) !== false
-        } catch (e) {
-          return false
-        }
-      }
+      window.__ggSaveAll = () => this.saveAll()
     }
   },
 

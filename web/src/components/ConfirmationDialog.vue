@@ -209,6 +209,9 @@ export default {
   cursor: pointer;
   transition: all 0.15s ease;
   min-width: 80px;
+  /* Size to the label ("Close Without Saving") instead of wrapping or clipping it */
+  flex-shrink: 0;
+  white-space: nowrap;
   text-align: center;
   font-family: inherit;
 }
@@ -231,16 +234,17 @@ export default {
   border-color: var(--color-border-dark);
 }
 
-/* Confirm button - default warning style */
+/* Confirm button - default (warning) style uses the primary blue, like a native default
+   button; the warning icon in the header already signals caution */
 .modal-button-confirm {
   color: var(--color-text-inverse);
-  background-color: var(--color-warning);
-  border-color: var(--color-warning);
+  background-color: var(--color-button-primary);
+  border-color: var(--color-button-primary);
 }
 
 .modal-button-confirm:hover {
-  background-color: var(--color-component-warning-stroke);
-  border-color: var(--color-component-warning-stroke);
+  background-color: var(--color-button-primary-hover);
+  border-color: var(--color-button-primary-hover);
 }
 
 /* Confirm button variants */

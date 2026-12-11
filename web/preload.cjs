@@ -22,6 +22,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   checkProjectDirAvailable: (dirPath) => ipcRenderer.invoke('check-project-dir-available', dirPath),
   reportProjectDir: (dirPath) => ipcRenderer.send('report-project-dir', dirPath),
 
+  // Native message box; resolves to the chosen button's index.
+  // options: { type, message, detail, buttons, defaultId, cancelId }
+  showMessageBox: (options) => ipcRenderer.invoke('show-message-box', options),
+
   // Fallback save-as for no-project state
   saveCircuitAs: (content, defaultName) => ipcRenderer.invoke('save-circuit', { content, defaultName }),
 
