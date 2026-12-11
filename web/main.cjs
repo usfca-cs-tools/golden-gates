@@ -11,6 +11,7 @@ const {
   cascadeBounds,
   pickWindowForExternalOpen
 } = require('./electron/windowRegistry.cjs')
+const { RecentProjects } = require('./electron/recentProjects.cjs')
 app.name = 'Golden Gates'
 
 // Remember the window's size and position across runs, so the app reopens where the user left
@@ -183,6 +184,18 @@ function claimCheck(dirPath, requestingWin) {
   if (!owner || owner.isDestroyed()) return true
   showFolderAlreadyOpen(owner, dirPath)
   return false
+}
+
+// Recently opened project folders (File > Open Recent…), shared by all windows. Created on first
+// use because userData is only known once the app is ready.
+let recentProjectsStore = null
+function recentProjects() {
+  if (!recentProjectsStore) {
+    recentProjectsStore = new RecentProjects({
+      filePath: path.join(app.getPath('userData'), 'recent-projects.json')
+    })
+  }
+  return recentProjectsStore
 }
 
 function updateWindowTitle(win) {
@@ -372,6 +385,12 @@ if (!gotTheLock) {
               })
               if (filePaths.length > 0) openProjectInNewWindow(filePaths[0], null, fromWin)
             }
+          },
+          {
+            // Opens the in-window recent projects picker (search, open, open in new window).
+            label: 'Open Recent…',
+            accelerator: 'CmdOrCtrl+Alt+O',
+            click: sendMenu('menu-open-recent')
           },
           { type: 'separator' },
           {
@@ -729,6 +748,26 @@ ipcMain.on('report-project-dir', (event, dirPath) => {
   if (!win || !windowState.has(win.id)) return
   projects.setProjectDir(win.id, dirPath || null)
   updateWindowTitle(win)
+  if (dirPath) recentProjects().add(dirPath)
+})
+
+// Open Recent picker: the list (most recent first, missing folders left out), and editing it.
+ipcMain.handle('recent-projects-list', () => recentProjects().list())
+ipcMain.handle('recent-projects-remove', (_event, dirPath) => {
+  recentProjects().remove(dirPath)
+  return recentProjects().list()
+})
+ipcMain.handle('recent-projects-clear', () => {
+  recentProjects().clear()
+  return []
+})
+
+// Open a project folder in a new window (Open Recent with Cmd/Ctrl+Enter). Opening in the
+// current window goes through the renderer's normal open-project path instead.
+ipcMain.handle('open-project-in-new-window', (event, dirPath) => {
+  if (typeof dirPath !== 'string' || !dirPath) return false
+  openProjectInNewWindow(dirPath, null, BrowserWindow.fromWebContents(event.sender))
+  return true
 })
 
 // Read one circuit file from the project directory

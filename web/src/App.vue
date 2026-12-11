@@ -11,6 +11,11 @@
         @accept="confirmDialog.acceptCallback"
         @reject="confirmDialog.rejectCallback"
       />
+      <RecentProjectsPicker
+        v-model:visible="recentProjectsVisible"
+        :currentProjectDir="circuitManager.currentProjectDir.value || ''"
+        @open="dirPath => openProject({ dirPath })"
+      />
       <AppToolbar
         :circuitTabs="circuitTabs"
         :activeTabId="activeTabId"
@@ -108,6 +113,7 @@ import CircuitCanvas from './components/CircuitCanvas.vue'
 import ComponentInspector from './components/ComponentInspector.vue'
 import ComponentIcon from './components/ComponentIcon.vue'
 import ConfirmationDialog from './components/ConfirmationDialog.vue'
+import RecentProjectsPicker from './components/RecentProjectsPicker.vue'
 import AppToolbar from './components/AppToolbar.vue'
 import Sidebar from './components/Sidebar.vue'
 import BrowserCompatibilityGuard from './components/BrowserCompatibilityGuard.vue'
@@ -129,6 +135,7 @@ export default {
     ComponentIcon,
     ComponentInspector,
     ConfirmationDialog,
+    RecentProjectsPicker,
     AppToolbar,
     Sidebar,
     BrowserCompatibilityGuard
@@ -228,6 +235,7 @@ export default {
   },
   data() {
     return {
+      recentProjectsVisible: false,
       inspectorVisible: true,
       inspectorExpanded: false,
       inspectorExpandedBeforeSelect: null,
@@ -762,6 +770,9 @@ export default {
     }
     if (window.electronAPI?.onMenuSaveCircuitAs) {
       window.electronAPI.onMenuSaveCircuitAs(() => this.saveCircuitAs(this.$refs.canvas))
+    }
+    if (window.electronAPI?.onMenuOpenRecent) {
+      window.electronAPI.onMenuOpenRecent(() => (this.recentProjectsVisible = true))
     }
     if (window.electronAPI?.onMenuClearCircuit) {
       window.electronAPI.onMenuClearCircuit(() => this.clearCircuit())

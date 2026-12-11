@@ -22,6 +22,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   checkProjectDirAvailable: (dirPath) => ipcRenderer.invoke('check-project-dir-available', dirPath),
   reportProjectDir: (dirPath) => ipcRenderer.send('report-project-dir', dirPath),
 
+  // Open Recent: recently opened project folders ([{ path, name }], most recent first).
+  listRecentProjects: () => ipcRenderer.invoke('recent-projects-list'),
+  removeRecentProject: (dirPath) => ipcRenderer.invoke('recent-projects-remove', dirPath),
+  clearRecentProjects: () => ipcRenderer.invoke('recent-projects-clear'),
+  openProjectInNewWindow: (dirPath) => ipcRenderer.invoke('open-project-in-new-window', dirPath),
+
   // Native message box; resolves to the chosen button's index.
   // options: { type, message, detail, buttons, defaultId, cancelId }
   showMessageBox: (options) => ipcRenderer.invoke('show-message-box', options),
@@ -34,6 +40,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onMenuNewCircuit: (callback) => ipcRenderer.on('menu-new-circuit', () => callback()),
   onMenuSaveCircuit: (callback) => ipcRenderer.on('menu-save-circuit', () => callback()),
   onMenuSaveCircuitAs: (callback) => ipcRenderer.on('menu-save-circuit-as', () => callback()),
+  onMenuOpenRecent: (callback) => ipcRenderer.on('menu-open-recent', () => callback()),
   onMenuClearCircuit: (callback) => ipcRenderer.on('menu-clear-circuit', () => callback()),
   onMenuRun: (callback) => ipcRenderer.on('menu-run', () => callback()),
   onMenuStepClock: (callback) => ipcRenderer.on('menu-step-clock', () => callback()),
