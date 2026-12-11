@@ -661,11 +661,18 @@ function createWindow({ fromWin = null } = {}) {
   return win
 }
 
-// Pick a project directory via dialog (used when no path is provided by the caller)
-ipcMain.handle('pick-project-directory', async () => {
-  const { canceled, filePaths } = await dialog.showOpenDialog({
-    properties: ['openDirectory']
-  })
+// Pick a project directory via dialog (used when no path is provided by the caller).
+// With forSave (Save As), the picker offers a "New Folder" button (macOS needs
+// 'createDirectory'; Windows and Linux pickers already provide one) and a Save button.
+ipcMain.handle('pick-project-directory', async (_event, { forSave = false } = {}) => {
+  const options = forSave
+    ? {
+        title: 'Save Project As',
+        buttonLabel: 'Save',
+        properties: ['openDirectory', 'createDirectory']
+      }
+    : { properties: ['openDirectory'] }
+  const { canceled, filePaths } = await dialog.showOpenDialog(options)
   if (canceled || filePaths.length === 0) return null
   return filePaths[0]
 })

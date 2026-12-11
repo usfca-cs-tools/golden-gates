@@ -884,7 +884,7 @@ export function useAppController(circuitManager) {
    * Save As: pick a new directory, update currentProjectDir, then save all circuits
    */
   async function saveCircuitAs(canvasRef) {
-    const newDir = await window.electronAPI.pickProjectDirectory()
+    const newDir = await window.electronAPI.pickProjectDirectory({ forSave: true })
     if (!newDir) return
     // A folder can be open in only one window; main shows "Folder already open" if it is.
     if (window.electronAPI.checkProjectDirAvailable && newDir !== circuitManager.currentProjectDir.value) {

@@ -6,7 +6,8 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // Project-based operations
-  pickProjectDirectory: () => ipcRenderer.invoke('pick-project-directory'),
+  // options: { forSave: true } lets the user create a new folder in the picker (Save As).
+  pickProjectDirectory: (options = {}) => ipcRenderer.invoke('pick-project-directory', options),
   openProject: (dirPath) => ipcRenderer.invoke('open-project', dirPath),
   // Real filesystem path of a dropped File/folder. Electron removed File.path, so a dropped
   // .ggc / folder is resolved to its directory to reuse the open-project loader.
