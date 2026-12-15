@@ -39,29 +39,29 @@ describe('PriorityEncoder', () => {
       expect(inputs[3].attributes('data-port')).toBe('3')
     })
 
-    it('renders exactly two output connection points (inum and any)', () => {
+    it('renders exactly two output connection points (num and any)', () => {
       const outputs = wrapper.findAll('.connection-point.output')
       expect(outputs).toHaveLength(2)
 
       // Check output positions
       expect(outputs[0].attributes('cx')).toBe(String(3 * GRID_SIZE))
-      expect(outputs[0].attributes('data-port')).toBe('0') // inum
+      expect(outputs[0].attributes('data-port')).toBe('0') // num
 
       expect(outputs[1].attributes('cx')).toBe(String(3 * GRID_SIZE))
       expect(outputs[1].attributes('data-port')).toBe('1') // any
     })
 
-    it('renders output labels (inum and any)', () => {
+    it('renders output labels (num and any)', () => {
       const texts = wrapper.findAll('text')
       // Should have the component label plus two output labels
       expect(texts.length).toBeGreaterThanOrEqual(3)
 
       // Find the output labels
-      const inumLabel = texts.find(t => t.text() === 'inum')
+      const numLabel = texts.find(t => t.text() === 'num')
       const anyLabel = texts.find(t => t.text() === 'any')
       const componentLabel = texts.find(t => t.text() === 'PE0')
 
-      expect(inumLabel.exists()).toBe(true)
+      expect(numLabel.exists()).toBe(true)
       expect(anyLabel.exists()).toBe(true)
       expect(componentLabel.exists()).toBe(true)
     })

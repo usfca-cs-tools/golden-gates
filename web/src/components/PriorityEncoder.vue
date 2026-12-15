@@ -29,10 +29,10 @@
         />
       </template>
 
-      <!-- Output connection points (inum and any) -->
+      <!-- Output connection points (num and any) -->
       <circle
         :cx="width * GRID_SIZE"
-        :cy="getInumOutputY()"
+        :cy="getNumOutputY()"
         :r="CONNECTION_DOT_RADIUS"
         :fill="COLORS.connectionFill"
         class="connection-point output"
@@ -55,12 +55,12 @@
       <!-- Output labels (right-justified) -->
       <text
         :x="width * GRID_SIZE - 4"
-        :y="getInumOutputY() + 4"
+        :y="getNumOutputY() + 4"
         text-anchor="end"
         font-size="10"
         class="component-label"
       >
-        inum
+        num
       </text>
 
       <text
@@ -155,8 +155,8 @@ export default defineComponent({
       const { getPortY } = useSelectorBits()
       return getPortY(index, PORT_PITCH, 1) * GRID_SIZE // PORT_PITCH spacing, 1 margin, to pixels
     },
-    getInumOutputY() {
-      // Place inum output at 1/3 height, rounded to grid
+    getNumOutputY() {
+      // Place num output at 1/3 height, rounded to grid
       return Math.round(this.totalHeight / 3) * GRID_SIZE
     },
     getAnyOutputY() {

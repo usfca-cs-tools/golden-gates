@@ -1061,10 +1061,10 @@ export const componentRegistry = {
         })
       }
 
-      // Two fixed outputs on the right: inum and any
+      // Two fixed outputs on the right: num (the number of the highest high input) and any
       const outputs = [
         {
-          name: 'inum',
+          name: 'num',
           x: 3, // Right edge of 3-unit wide component
           y: Math.round(totalHeight / 3) // 1/3 height
         },
