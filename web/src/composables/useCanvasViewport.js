@@ -1,20 +1,38 @@
-import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { GRID_SIZE } from '../utils/constants'
 
 // Persist the zoom level so it's remembered across program runs (the desktop app relaunches
-// to the same magnification the student left off at). Clamped to the same [0.5, 2] range the
-// zoom controls enforce, so a stale/hand-edited value can't wedge the view.
+// to the same magnification the student left off at). Clamped to the same range the zoom
+// controls enforce, so a stale/hand-edited value can't wedge the view.
 const ZOOM_STORAGE_KEY = 'gg.zoom'
-const ZOOM_MIN = 0.5
-const ZOOM_MAX = 2
+export const ZOOM_MIN = 0.1
+export const ZOOM_MAX = 4
+// The +/- buttons multiply/divide by this, so each click is the same perceived change at any
+// zoom level (a fixed additive step is huge when zoomed out and tiny when zoomed in).
+export const ZOOM_BUTTON_FACTOR = 1.25
+
+export function clampZoom(value) {
+  if (!Number.isFinite(value)) return 1
+  // Round away float noise from repeated multiplication so 100% stays exactly 1.
+  return Math.round(Math.min(Math.max(value, ZOOM_MIN), ZOOM_MAX) * 10000) / 10000
+}
 
 function loadPersistedZoom() {
   const stored = parseFloat(localStorage.getItem(ZOOM_STORAGE_KEY))
   if (!Number.isFinite(stored)) return 1
-  return Math.min(Math.max(stored, ZOOM_MIN), ZOOM_MAX)
+  return clampZoom(stored)
 }
 
-export function useCanvasViewport() {
+/**
+ * Viewport state for the circuit canvas: size, grid and zoom. The canvas is scrolled by its
+ * scroll container (native scrolling, trackpad two-finger scroll); zooming scales the circuit
+ * and adjusts that scroll position so the point being zoomed about stays put on screen.
+ *
+ * @param {object} [options]
+ * @param {import('vue').Ref<HTMLElement|null>} [options.scrollContainer] the element that
+ *   scrolls the canvas; without it, zoom still changes but the view isn't re-anchored.
+ */
+export function useCanvasViewport({ scrollContainer = ref(null) } = {}) {
   // Container dimensions (viewport size)
   const containerWidth = ref(800)
   const containerHeight = ref(600)
@@ -30,10 +48,12 @@ export function useCanvasViewport() {
   const zoom = ref(loadPersistedZoom())
   const minZoom = ref(ZOOM_MIN)
   const maxZoom = ref(ZOOM_MAX)
-  const zoomStep = ref(0.25)
+  // Bumped whenever the user zooms (gestures, shortcuts, menu, fit) — not when a tab switch
+  // restores a circuit's saved zoom — so the zoom % readout appears only for deliberate zooms.
+  const zoomFeedback = ref(0)
 
-  // Remember the zoom level across runs. Every zoom mutation (zoomIn/zoomOut/resetZoom, or a
-  // pinch gesture) flows through this ref, so one watcher covers them all.
+  // Remember the zoom level across runs. Every zoom mutation (buttons, reset, pinch, Ctrl/Cmd +
+  // wheel) flows through this ref, so one watcher covers them all.
   watch(zoom, value => {
     try {
       localStorage.setItem(ZOOM_STORAGE_KEY, String(value))
@@ -41,11 +61,6 @@ export function useCanvasViewport() {
       /* ignore storage failures (private mode / quota) — persistence is best-effort */
     }
   })
-
-  // Pan settings for two-finger gesture support
-  const panX = ref(0)
-  const panY = ref(0)
-  const isPanning = ref(false)
 
   // Calculate dynamic canvas bounds based on circuit elements
   function calculateCanvasBounds(components, wires, wireJunctions, padding = 150) {
@@ -144,23 +159,90 @@ export function useCanvasViewport() {
     }
   }
 
-  // Zoom in
+  /**
+   * Set the zoom level, keeping the canvas point under `anchor` (client coordinates) fixed on
+   * screen. Without an anchor, zooms about the center of the visible canvas.
+   */
+  function setZoom(value, anchor = null) {
+    const oldZoom = zoom.value
+    const newZoom = clampZoom(value)
+    zoomFeedback.value++ // show the readout even at a limit, so the user sees why nothing moved
+    if (newZoom === oldZoom) return
+
+    const sc = scrollContainer.value
+    if (!sc) {
+      zoom.value = newZoom
+      return
+    }
+
+    // Anchor point relative to the scroll container's top-left corner.
+    const rect = sc.getBoundingClientRect()
+    const offsetX = anchor ? anchor.clientX - rect.left : sc.clientWidth / 2
+    const offsetY = anchor ? anchor.clientY - rect.top : sc.clientHeight / 2
+    // The canvas (unscaled) point currently under the anchor...
+    const canvasX = (sc.scrollLeft + offsetX) / oldZoom
+    const canvasY = (sc.scrollTop + offsetY) / oldZoom
+
+    zoom.value = newZoom
+
+    // ...should still be under it after zooming. Scroll once the canvas has re-rendered at the
+    // new size, or the browser would clamp a scroll position past the old extent.
+    const scrollTo = () => {
+      sc.scrollLeft = Math.max(0, canvasX * newZoom - offsetX)
+      sc.scrollTop = Math.max(0, canvasY * newZoom - offsetY)
+    }
+    scrollTo()
+    nextTick(scrollTo)
+  }
+
+  /** Multiply the zoom by `factor` (>1 zooms in), about `anchor` (client coordinates). */
+  function zoomBy(factor, anchor = null) {
+    setZoom(zoom.value * factor, anchor)
+  }
+
   function zoomIn() {
-    if (zoom.value < maxZoom.value) {
-      zoom.value = Math.min(zoom.value + zoomStep.value, maxZoom.value)
-    }
+    zoomBy(ZOOM_BUTTON_FACTOR)
   }
 
-  // Zoom out
   function zoomOut() {
-    if (zoom.value > minZoom.value) {
-      zoom.value = Math.max(zoom.value - zoomStep.value, minZoom.value)
-    }
+    zoomBy(1 / ZOOM_BUTTON_FACTOR)
   }
 
-  // Reset zoom
   function resetZoom() {
-    zoom.value = 1
+    setZoom(1)
+  }
+
+  /**
+   * Zoom and scroll so `bounds` (canvas pixels: { minX, minY, maxX, maxY }, or null for an empty
+   * circuit) fills the visible canvas with a margin, centered. Never zooms in past 100%, so a
+   * small circuit is shown at actual size rather than blown up.
+   */
+  function zoomToFit(bounds, { margin = 40 } = {}) {
+    const sc = scrollContainer.value
+    zoomFeedback.value++
+    if (!bounds || !sc) {
+      zoom.value = 1
+      if (sc) {
+        sc.scrollLeft = 0
+        sc.scrollTop = 0
+      }
+      return
+    }
+    const width = Math.max(1, bounds.maxX - bounds.minX)
+    const height = Math.max(1, bounds.maxY - bounds.minY)
+    const availableWidth = Math.max(1, sc.clientWidth - 2 * margin)
+    const availableHeight = Math.max(1, sc.clientHeight - 2 * margin)
+    const newZoom = clampZoom(Math.min(availableWidth / width, availableHeight / height, 1))
+    zoom.value = newZoom
+
+    // Center the content in the view (scroll can't go negative, so content near the canvas
+    // origin ends up at the left/top edge instead of centered).
+    const scrollTo = () => {
+      sc.scrollLeft = Math.max(0, bounds.minX * newZoom - (sc.clientWidth - width * newZoom) / 2)
+      sc.scrollTop = Math.max(0, bounds.minY * newZoom - (sc.clientHeight - height * newZoom) / 2)
+    }
+    scrollTo()
+    nextTick(scrollTo)
   }
 
   // Snap position to grid and return pixel coordinates
@@ -243,16 +325,16 @@ export function useCanvasViewport() {
     zoom,
     minZoom,
     maxZoom,
-    zoomStep,
-    panX,
-    panY,
-    isPanning,
+    zoomFeedback,
 
     // Methods
     resizeCanvas,
+    setZoom,
+    zoomBy,
     zoomIn,
     zoomOut,
     resetZoom,
+    zoomToFit,
     snapToGrid,
     getMousePos,
     setupResizeObserver,

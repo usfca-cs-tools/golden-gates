@@ -778,6 +778,11 @@ export default {
       window.electronAPI.onMenuClearCircuit(() => this.clearCircuit())
     }
 
+    // Native View menu zoom (Electron): zoom in/out, actual size, zoom to fit.
+    if (window.electronAPI?.onMenuZoom) {
+      window.electronAPI.onMenuZoom(action => this.$refs.canvas?.zoomAction(action))
+    }
+
     // Native menu bar Simulation actions (Electron). These replace the old command palette
     // entries; the actions self-gate (e.g. Step Clock / Stop only act while running).
     if (window.electronAPI?.onMenuRun) {

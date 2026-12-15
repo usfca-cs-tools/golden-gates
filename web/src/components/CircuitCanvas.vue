@@ -27,8 +27,8 @@
       <!-- Grid background - large grid that covers entire scrollable area -->
       <svg
         class="grid-canvas"
-        :width="Math.max(canvasWidth, 10000)"
-        :height="Math.max(canvasHeight, 10000)"
+        :width="Math.max(canvasWidth * zoom, 10000)"
+        :height="Math.max(canvasHeight * zoom, 10000)"
       >
         <defs>
           <pattern
@@ -58,21 +58,18 @@
           'wire-drawing': drawingWire,
           'junction-mode': isJunctionMode
         }"
-        :width="Math.max(canvasWidth, 10000)"
-        :height="Math.max(canvasHeight, 10000)"
+        :width="Math.max(canvasWidth * zoom, 10000)"
+        :height="Math.max(canvasHeight * zoom, 10000)"
         @click="handleCanvasClick"
         @mousedown="onCanvasMouseDown"
         @mousemove="onCanvasMouseMove"
         @mouseup="handleMouseUp"
         @keydown="handleKeyDown"
         @keyup="handleKeyUp"
-        @touchstart="handleTouchStart"
-        @touchmove="handleTouchMove"
-        @touchend="handleTouchEnd"
         tabindex="0"
         ref="canvasSvg"
       >
-        <g :transform="`translate(${panX}, ${panY}) scale(${zoom})`">
+        <g :transform="`scale(${zoom})`">
           <!-- Wires -->
           <Wire
             v-for="(wire, index) in wires"
@@ -172,15 +169,8 @@
       </svg>
     </div>
 
-    <!-- Zoom controls -->
-    <div class="zoom-controls">
-      <button class="zoom-button" @click="zoomIn" :disabled="zoom >= maxZoom" title="Zoom In">
-        <i class="pi pi-plus"></i>
-      </button>
-      <button class="zoom-button" @click="zoomOut" :disabled="zoom <= minZoom" title="Zoom Out">
-        <i class="pi pi-minus"></i>
-      </button>
-    </div>
+    <!-- Zoom % readout: appears while zooming, fades out after -->
+    <ZoomIndicator :zoom="zoom" :pulse="zoomFeedback" />
 
     <!-- Bus-value hover tooltip (issue #133): follows the cursor over a multi-bit wire -->
     <div
@@ -221,6 +211,9 @@ import Wire from './Wire.vue'
 
 // Composables
 import { useCanvasViewport } from '../composables/useCanvasViewport'
+import { useZoomGestures } from '../composables/useZoomGestures'
+import { contentBounds } from '../utils/contentBounds'
+import ZoomIndicator from './ZoomIndicator.vue'
 import { useWireController } from '../composables/useWireController'
 import { useSelectionController } from '../composables/useSelectionController'
 import { useDragController } from '../composables/useDragController'
@@ -230,7 +223,8 @@ import { useUndoHistory } from '../composables/useUndoHistory'
 export default {
   name: 'CircuitCanvas',
   components: {
-    Wire
+    Wire,
+    ZoomIndicator
   },
   props: {
     circuitManager: {
@@ -302,16 +296,48 @@ export default {
       zoom,
       minZoom,
       maxZoom,
-      panX,
-      panY,
-      isPanning,
+      zoomFeedback,
+      zoomBy,
       zoomIn,
       zoomOut,
+      resetZoom,
+      zoomToFit: zoomToBounds,
       snapToGrid,
       getMousePos,
       setupResizeObserver,
       updateCanvasDimensions
-    } = useCanvasViewport()
+    } = useCanvasViewport({ scrollContainer })
+
+    // Zoom to Fit: frame everything in the active circuit. (Defined before the circuit state
+    // below, so it reads activeCircuit lazily; getComponentDimensions is filled in once the
+    // canvas controller exists.)
+    let getDimensionsForFit = () => ({ width: 0, height: 0 })
+    function zoomToFit() {
+      const circuit = props.circuitManager.activeCircuit?.value
+      zoomToBounds(
+        contentBounds({
+          components: circuit?.components || [],
+          wires: circuit?.wires || [],
+          wireJunctions: circuit?.wireJunctions || [],
+          gridSize: gridSize.value,
+          getDimensions: c => getDimensionsForFit(c)
+        })
+      )
+    }
+
+    // One entry point for the View menu (desktop) and Cmd/Ctrl shortcuts (browser).
+    const zoomActions = { in: zoomIn, out: zoomOut, reset: resetZoom, fit: zoomToFit }
+    function zoomAction(action) {
+      zoomActions[action]?.()
+    }
+
+    // Pinch-to-zoom (trackpad, touchscreen) and Ctrl/Cmd + wheel, anchored at the pointer (#150).
+    // In the browser the Cmd/Ctrl zoom keys are handled here; the desktop app's View menu has them.
+    useZoomGestures({
+      target: scrollContainer,
+      zoomBy,
+      onShortcut: typeof window !== 'undefined' && window.electronAPI ? null : zoomAction
+    })
 
     // Use the passed circuit manager instead of creating our own
     const {
@@ -477,7 +503,7 @@ export default {
     // Canvas interactions (controller layer) - must come after selection and dragAndDrop
     const canvasInteractions = useCanvasController(
       props.circuitManager,
-      { getMousePos, snapToGrid, gridSize, panX, panY, isPanning },
+      { getMousePos, snapToGrid, gridSize },
       wireManagement,
       selection,
       dragAndDrop,
@@ -502,13 +528,11 @@ export default {
       handleWindowBlur,
       handleWireClick,
       handleWireMouseDown,
-      handleTouchStart,
-      handleTouchMove,
-      handleTouchEnd,
       addComponentAtSmartPosition,
       addComponentAtPosition,
       getComponentDimensions
     } = canvasInteractions
+    getDimensionsForFit = getComponentDimensions
 
     // Clicking empty canvas starts a selection box and calls preventDefault() on the
     // mousedown, which suppresses the browser's native focus-on-click of the SVG — so
@@ -534,7 +558,7 @@ export default {
       const newComponent = addComponentAtSmartPosition(type, customProps)
       if (newComponent && scrollContainer.value) {
         const sc = scrollContainer.value
-        const g = gridSize.value
+        const g = gridSize.value * zoom.value // screen px per grid unit
         const visible = v =>
           v &&
           v.x * g >= sc.scrollLeft &&
@@ -880,16 +904,12 @@ export default {
       return {
         scrollLeft: scrollContainer.value.scrollLeft,
         scrollTop: scrollContainer.value.scrollTop,
-        zoom: zoom.value,
-        panX: panX.value,
-        panY: panY.value
+        zoom: zoom.value
       }
     }
 
     function applyViewport(vp) {
       zoom.value = vp.zoom
-      panX.value = vp.panX
-      panY.value = vp.panY
       // Restore scroll after the DOM reflows to the incoming circuit's (possibly different) size.
       nextTick(() => {
         if (!scrollContainer.value) return
@@ -1036,9 +1056,6 @@ export default {
       zoom,
       minZoom,
       maxZoom,
-      panX,
-      panY,
-      isPanning,
       dotSize,
       components,
       wires,
@@ -1099,8 +1116,8 @@ export default {
       addWireJunction,
       isDragging,
       getMousePos,
-      zoomIn,
-      zoomOut,
+      zoomFeedback,
+      zoomAction,
 
       // Circuit hierarchy methods
       navigateToCircuit,
@@ -1147,6 +1164,8 @@ export default {
   width: 100%;
   height: 100%;
   overflow: auto;
+  /* One finger scrolls natively; pinch is handled by useZoomGestures, not page zoom */
+  touch-action: pan-x pan-y;
 }
 
 .grid-canvas,
@@ -1189,46 +1208,6 @@ body.dragging-mode {
   -moz-user-select: none;
   -ms-user-select: none;
   user-select: none;
-}
-
-.zoom-controls {
-  position: absolute;
-  top: 20px;
-  right: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  z-index: 10;
-}
-
-.zoom-button {
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--color-border-light);
-  background-color: var(--color-component-fill);
-  border-radius: 4px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  color: var(--color-text-secondary);
-  transition: all 0.2s;
-}
-
-.zoom-button:hover:not(:disabled) {
-  background-color: var(--color-component-hover-fill);
-  border-color: var(--color-border-medium);
-  color: var(--color-text-primary);
-}
-
-.zoom-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.zoom-button i {
-  font-size: 12px;
 }
 
 .error-notifications {

@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onMenuSaveCircuit: (callback) => ipcRenderer.on('menu-save-circuit', () => callback()),
   onMenuSaveCircuitAs: (callback) => ipcRenderer.on('menu-save-circuit-as', () => callback()),
   onMenuOpenRecent: (callback) => ipcRenderer.on('menu-open-recent', () => callback()),
+  // View menu zoom: callback('in' | 'out' | 'reset' | 'fit')
+  onMenuZoom: (callback) => ipcRenderer.on('menu-zoom', (_event, action) => callback(action)),
   onMenuClearCircuit: (callback) => ipcRenderer.on('menu-clear-circuit', () => callback()),
   onMenuRun: (callback) => ipcRenderer.on('menu-run', () => callback()),
   onMenuStepClock: (callback) => ipcRenderer.on('menu-step-clock', () => callback()),

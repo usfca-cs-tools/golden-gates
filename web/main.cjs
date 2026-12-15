@@ -317,6 +317,11 @@ if (!gotTheLock) {
       if (target) target.webContents.send(channel)
     }
 
+    const sendZoom = action => (_item, win) => {
+      const target = targetWindow(win)
+      if (target) target.webContents.send('menu-zoom', action)
+    }
+
     const menuTemplate = [
       ...(isMac
         ? [
@@ -435,6 +440,13 @@ if (!gotTheLock) {
       {
         label: 'View',
         submenu: [
+          // Circuit canvas zoom (the canvas, not the whole window). Same keys work in the
+          // browser build via useZoomGestures.
+          { label: 'Zoom In', accelerator: 'CmdOrCtrl+=', click: sendZoom('in') },
+          { label: 'Zoom Out', accelerator: 'CmdOrCtrl+-', click: sendZoom('out') },
+          { label: 'Actual Size', accelerator: 'CmdOrCtrl+0', click: sendZoom('reset') },
+          { label: 'Zoom to Fit', accelerator: 'CmdOrCtrl+Shift+0', click: sendZoom('fit') },
+          { type: 'separator' },
           {
             // Checkbox so the menu shows whether DevTools is currently open. The
             // packaged app builds a fully custom menu (no default View menu), so this
