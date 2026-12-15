@@ -98,6 +98,24 @@ export function useAppController(circuitManager) {
   // True only while a Run Tests pass is in flight (a subset of isRunning), so the loading
   // indicator can say "Running tests..." instead of the generic "Running simulation...".
   const isRunningTests = ref(false)
+  // Which Test is running, for the indicator (issue #155): { label, current, total }, set by the
+  // engine's 'testStart' event as each Test begins; null before the first starts and after the run.
+  const testProgress = ref(null)
+  let testsInRun = 0
+  // "Running test “fib-rec” (2 of 5)…"; null until a Test starts, so the indicator falls back to
+  // the generic "Running tests…" (also what an older engine without 'testStart' shows).
+  const testProgressMessage = computed(() => {
+    const p = testProgress.value
+    if (!p) return null
+    if (p.label && p.total > 1) {
+      return t('simulation.runningTestOf', { name: p.label, current: p.current, total: p.total })
+    }
+    if (p.label) return t('simulation.runningTest', { name: p.label })
+    if (p.total > 1) {
+      return t('simulation.runningTestNumber', { current: p.current, total: p.total })
+    }
+    return null
+  })
   // chipsROM live fetch state: js_id -> { address, sel, jumpedFrom }. Kept out of component
   // props on purpose, so per-edge reads never reach undo snapshots, autosave or the .ggc.
   // Filled by 'read' events while a Manual clock is stepped; cleared when the run ends.
@@ -237,6 +255,10 @@ export function useAppController(circuitManager) {
 
     isRunning.value = true
     isRunningTests.value = mode === 'test'
+    testProgress.value = null
+    testsInRun = onlyTestId
+      ? 1
+      : (canvasRef?.components || []).filter(c => c.type === 'test').length
 
     // Clear any existing error notifications when starting a new simulation
     if (canvasRef?.clearAllNotifications) {
@@ -346,6 +368,7 @@ export function useAppController(circuitManager) {
     } finally {
       isRunning.value = false
       isRunningTests.value = false
+      testProgress.value = null
       // One place covers Stop, a run-time error and the end of a test run. Not in
       // stopSimulation: that only asks Python to stop, and a last batch can still arrive.
       liveReads.clear()
@@ -438,6 +461,9 @@ export function useAppController(circuitManager) {
           case 'memory':
             handleMemoryUpdate(canvasRef, component, value)
             break
+          case 'testStart':
+            handleTestStart(component, value)
+            break
           case 'test':
             handleTestUpdate(canvasRef, component, value)
             break
@@ -511,6 +537,16 @@ export function useAppController(circuitManager) {
    * grading path — returns a fail result instead of raising so the Run Tests pass runs every
    * Test. We badge the component and, on failure, stack one localized toast per failing Test.
    */
+  // A Test began evaluating: record it for the running-tests indicator.
+  function handleTestStart(component, payload) {
+    if (component.type !== 'test') return
+    testProgress.value = {
+      label: payload?.label || component.props?.label || '',
+      current: (testProgress.value?.current || 0) + 1,
+      total: testsInRun
+    }
+  }
+
   function handleTestUpdate(canvasRef, component, result) {
     if (component.type !== 'test') return
 
@@ -1609,6 +1645,7 @@ export function useAppController(circuitManager) {
     // Simulation state
     isRunning,
     isRunningTests,
+    testProgressMessage,
     liveReads,
     isPyodideLoading,
     isPyodideReady,

@@ -100,7 +100,7 @@
             isPyodideLoading
               ? $t('simulation.initializing')
               : isRunningTests
-                ? $t('simulation.runningTests')
+                ? testProgressMessage || $t('simulation.runningTests')
                 : $t('simulation.running')
           }}</span>
         </div>
@@ -178,6 +178,7 @@ export default {
       showConfirmation,
       isRunning,
       isRunningTests,
+      testProgressMessage,
       isPyodideLoading,
       isPyodideReady,
       pyodideError,
@@ -222,6 +223,7 @@ export default {
       showConfirmation,
       isRunning,
       isRunningTests,
+      testProgressMessage,
       isPyodideLoading,
       isPyodideReady,
       pyodideError,

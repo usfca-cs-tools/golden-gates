@@ -294,6 +294,9 @@
     "initializing": "Initializing simulation engine...",
     "running": "Running simulation...",
     "runningTests": "Running tests...",
+    "runningTest": "Running test “{name}”...",
+    "runningTestOf": "Running test “{name}” ({current} of {total})...",
+    "runningTestNumber": "Running test {current} of {total}...",
     "noTests": "This circuit has no Test components to run.",
     "errors": {
       "bitWidthMismatch": "Input bit width ({actualBits}) does not match expected bit width ({expectedBits})",
