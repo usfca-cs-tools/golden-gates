@@ -35,7 +35,7 @@
         :dominant-baseline="inputLabelPositions[index]?.baseline"
         font-size="10"
         font-family="Arial, sans-serif"
-        :fill="COLORS.componentText"
+        :style="{ fill: portLabelColor }"
         :text-anchor="inputLabelPositions[index]?.anchor"
         class="component-label"
         ><tspan
@@ -57,7 +57,7 @@
         :dominant-baseline="outputLabelPositions[index]?.baseline"
         font-size="10"
         font-family="Arial, sans-serif"
-        :fill="COLORS.componentText"
+        :style="{ fill: portLabelColor }"
         :text-anchor="outputLabelPositions[index]?.anchor"
         class="component-label"
         ><tspan
@@ -92,6 +92,7 @@ import { draggableProps } from '../composables/useComponentView'
 import { GRID_SIZE, COLORS } from '../utils/constants'
 import { atLeast } from '../utils/version'
 import { subscriptParts } from '../utils/labelFormat'
+import { readableTextColor } from '../utils/colorContrast'
 import { computeSubcircuitLayout, portEdge } from '../utils/subcircuitPorts'
 
 export default {
@@ -221,6 +222,14 @@ export default {
       return c ? '#' + String(c).replace(/^#/, '') : null
     })
 
+    // Port labels sit on the body, so on a custom body color they use dark or light text by
+    // contrast with that color (the theme's text color is tuned for the theme's own fill and can
+    // vanish on, say, bright orange in dark mode — issue #160). Default bodies keep the theme
+    // color. The filename caption sits on the canvas, so it always uses the theme color.
+    const portLabelColor = computed(
+      () => readableTextColor(bodyColor.value) ?? COLORS.componentText
+    )
+
     // Shared geometry: box size + every port's connection point in grid units, IDENTICAL to what
     // componentRegistry.getConnections serializes — so the rendered dots sit exactly on the
     // coordinates wires are matched against. Manual width/height feed the layout: width carries the
@@ -300,6 +309,7 @@ export default {
       circuitInterface,
       componentBounds,
       bodyColor,
+      portLabelColor,
       labelPosition,
       inputConnections,
       outputConnections,
