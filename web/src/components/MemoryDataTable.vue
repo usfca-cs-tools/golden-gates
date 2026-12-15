@@ -154,20 +154,19 @@ watch(
   { deep: true }
 )
 
-// Watch for addressBits changes to resize array
+// When the address space grows, pad the data with zeros so every visible cell is stored. When it
+// shrinks, keep the words past the end: they're hidden, not deleted, so shrinking and growing
+// again (a spinner click down and back, or typing "12" over "10", which passes through "1") never
+// loses memory contents. Code generation uses only the first 2^addressBits words (view.py GgcRom).
 watch(
   () => props.addressBits,
   newBits => {
     if (!props.editable) return
     const newSize = Math.pow(2, newBits)
     if (data.value.length < newSize) {
-      // Expand array
       data.value = [...data.value, ...new Array(newSize - data.value.length).fill(0)]
-    } else if (data.value.length > newSize) {
-      // Truncate array
-      data.value = data.value.slice(0, newSize)
+      emit('update:modelValue', data.value)
     }
-    emit('update:modelValue', data.value)
   }
 )
 
@@ -199,6 +198,8 @@ function updateDataAt(index, valueStr) {
 
   // Store as an exact decimal string (JSON-safe; view.py int() reads it exactly).
   const newData = [...data.value]
+  // Fill any gap with zeros so the stored array never has holes (JSON would write them as null).
+  while (newData.length < index) newData.push(0)
   newData[index] = value.toString()
   data.value = newData
   emit('update:modelValue', newData)

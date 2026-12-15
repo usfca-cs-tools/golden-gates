@@ -81,6 +81,7 @@
           <ComponentInspector
             :component="inspectedComponent"
             :circuit="selectedCircuit"
+            :other-circuit-names="otherCircuitNames"
             :is-running="isRunning"
             @update:component="updateComponent"
             @update:circuit="updateCircuit"
@@ -259,6 +260,15 @@ export default {
     },
     // Leaf name of the open project directory — same derivation as the OS title bar
     // (mounted() watcher). Labels the sidebar's custom-circuits branch.
+    // Names of the project's other circuits, so the Filename field can refuse a rename that would
+    // collide with one (two circuits sharing a .ggc file would overwrite each other on save).
+    otherCircuitNames() {
+      const selectedId = this.selectedCircuit?.id
+      return [...this.circuitManager.allCircuits.value.values()]
+        .filter(c => c.id !== selectedId)
+        .map(c => c.name)
+    },
+
     projectName() {
       const dir = this.circuitManager.currentProjectDir.value
       return (dir && dir.split(/[\\/]/).filter(Boolean).pop()) || ''

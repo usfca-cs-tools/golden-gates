@@ -14,20 +14,22 @@
 
       <div class="ranges-list">
         <div v-for="(range, index) in ranges" :key="index" class="range-row">
-          <InputNumber
-            v-model="range.start"
+          <LiveNumberInput
+            :modelValue="range.start"
             :min="0"
             :max="maxBits - 1"
-            @update:modelValue="updateRange(index)"
+            :showButtons="false"
+            @update:modelValue="setRangeBit(range, 'start', $event)"
             placeholder="0"
             class="range-input"
           />
           <span class="range-separator">-</span>
-          <InputNumber
-            v-model="range.end"
+          <LiveNumberInput
+            :modelValue="range.end"
             :min="0"
             :max="maxBits - 1"
-            @update:modelValue="updateRange(index)"
+            :showButtons="false"
+            @update:modelValue="setRangeBit(range, 'end', $event)"
             placeholder="0"
             class="range-input"
           />
@@ -48,7 +50,7 @@
 
 <script setup>
 import { ref, watch, computed } from 'vue'
-import InputNumber from 'primevue/inputnumber'
+import LiveNumberInput from './LiveNumberInput.vue'
 import Button from 'primevue/button'
 
 const props = defineProps({
@@ -131,8 +133,10 @@ function removeRange(index) {
   }
 }
 
-function updateRange(index) {
-  // Allow any order - no validation constraint
+// Set a range's start or end bit (committed as you type, by LiveNumberInput). Ranges may run in
+// either direction, so there's no start <= end constraint.
+function setRangeBit(range, field, value) {
+  range[field] = value
   emitUpdate()
 }
 

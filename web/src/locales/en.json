@@ -128,6 +128,15 @@
     "dontSave": "Don't Save",
     "yes": "Yes"
   },
+  "identifierInput": {
+    "done": "Rename (Enter)",
+    "cancel": "Cancel (Esc)",
+    "required": "Name is required",
+    "invalidChar": "'{char}' is not valid (use letters, digits, - or _)",
+    "keyword": "'{name}' is a reserved keyword",
+    "invalid": "Invalid name",
+    "duplicate": "A circuit named '{name}' already exists"
+  },
   "recentProjects": {
     "title": "Open Recent",
     "searchPlaceholder": "Search recent projects…",
@@ -157,7 +166,10 @@
     "required": "This field is required",
     "invalidNumber": "Please enter a valid number",
     "invalidRange": "Invalid bit range",
-    "duplicateLabel": "Label already exists"
+    "duplicateLabel": "Label already exists",
+    "numberRange": "Must be {min}–{max}",
+    "numberMin": "Must be at least {min}",
+    "numberMax": "Must be at most {max}"
   },
   "tabManager": {
     "mainCircuit": "Main Circuit",

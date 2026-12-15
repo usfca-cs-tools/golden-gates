@@ -19,6 +19,7 @@
             @update:modelValue="updateCircuitValue(prop.name, $event)"
             :placeholder="prop.placeholder"
             :required="true"
+            :takenNames="otherCircuitNames"
             class="property-input"
           />
 
@@ -61,7 +62,7 @@
           </div>
 
           <!-- Number (manual width/height in grid units) -->
-          <InputNumber
+          <LiveNumberInput
             v-else-if="prop.type === 'number'"
             :modelValue="getCircuitValue(prop.name, prop.default)"
             @update:modelValue="updateCircuitValue(prop.name, $event)"
@@ -156,7 +157,7 @@
             :bits="prop.bits"
             @update:both="updateProp(prop.name, $event.value)"
           />
-          <InputNumber
+          <LiveNumberInput
             v-else-if="prop.type === 'number'"
             :modelValue="getPropValue(prop.name, prop.default)"
             @update:modelValue="updateProp(prop.name, $event)"
@@ -284,6 +285,7 @@
 <script>
 import { getComponentProperties, getCircuitProperties } from '../config/componentProperties'
 import MultibaseNumberInput from './MultibaseNumberInput.vue'
+import LiveNumberInput from './LiveNumberInput.vue'
 import BaseSelector from './BaseSelector.vue'
 import RotationSelector from './RotationSelector.vue'
 import InvertedInputsSelector from './InvertedInputsSelector.vue'
@@ -304,6 +306,7 @@ export default {
   name: 'ComponentInspector',
   components: {
     MultibaseNumberInput,
+    LiveNumberInput,
     BaseSelector,
     RotationSelector,
     InvertedInputsSelector,
@@ -325,6 +328,11 @@ export default {
     circuit: {
       type: Object,
       default: null
+    },
+    // Names of the project's other circuits (the Filename field rejects a duplicate)
+    otherCircuitNames: {
+      type: Array,
+      default: () => []
     },
     gridSize: {
       type: Number,
@@ -687,6 +695,12 @@ export default {
 .component-inspector :deep(.p-inputnumber .p-inputnumber-input) {
   width: 100%;
   flex: 1;
+}
+
+/* LiveNumberInput wraps an InputNumber; let the wrapper fill the row too */
+.component-inspector :deep(.live-number-input) {
+  width: 100%;
+  max-width: 100%;
 }
 
 /* Fix MultibaseNumberInput width */

@@ -351,44 +351,6 @@ export default {
   position: relative;
 }
 
-.error-tooltip {
-  position: absolute;
-  bottom: 100%;
-  left: 0;
-  right: 0;
-  background-color: var(--p-error-color, #dc3545);
-  color: white;
-  padding: 0.25rem 0.5rem;
-  border-radius: 0.25rem;
-  font-size: 0.75rem;
-  margin-bottom: 0.25rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  z-index: 1000;
-  animation: fadeIn 0.2s ease-out;
-}
-
-.error-tooltip::after {
-  content: '';
-  position: absolute;
-  top: 100%;
-  left: 1rem;
-  border: 4px solid transparent;
-  border-top-color: var(--p-error-color, #dc3545);
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 .multibase-number-input {
   position: relative;
 }
