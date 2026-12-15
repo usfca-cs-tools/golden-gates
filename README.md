@@ -17,23 +17,21 @@ Golden Gates is a schematic circuit design tool intended to support CS 315 - Com
 
 ### Long-term vision
 
-We would like to include support for a (RISC-V) C compiler and machine code to the system, visually illustrating the path from C source code to microarchitecture.
-
-### Non-goals
-
-We would like to keep the door open to sythesizing student designs onto an FPGA. However, our current class projects are too complex to synthesize onto a reasonably-priced FPGA. 
+1. We would like to visually illustrate the path from C source code to microarchitecture. 
+1. In Spring 2027, we take a step towards that goal by integrating the [gg-asm](https://github.com/usfca-cs-tools/gg-asm) RISC-V assembler with our ROM component
+1. We would like to keep the door open to sythesizing student designs onto an FPGA. However, our current class projects are too complex to synthesize onto a reasonably-priced FPGA. 
 
 ## Usage
 
 ### The User Interface
 
-1. Golden Gates has a minimalist user interface, where commands are grouped in the Command Palette, somewhat similar to VS Code or Spotlight.
-1. To access the command palette, click on the Golden Gates icon at the upper left, or simply type "G" as a shortcut.
-1. You can use autocomplete to type a few characters of the name of the command, or circuit component you want to insert. For example, type "xor" to insert an XOR gate.
+1. Use the left sidebar to insert a new component into the circuit canvas
+2. Use the right sidebar to edit the properties of a selected component.
+3. Click on the pins around each component to draw wires. Wires may be selected to delete and redraw if needed. Moving components selected by wires tries to keep wires connected.
 1. You can use the clipboard to cut, copy, paste, and duplicate selected circuit components, using the standard keyboard shortcuts on your computer. Duplicate is Cmd-D on MacOS and Ctrl-D on Windows.
-1. You can edit the properties of a circuit component using the property inspector on the right side of the app. For example, if you want an AND gate with four inputs, you can select an AND gate, and then modify its properties.
 1. New subcircuits will appear as tabs in the the toolbar. For example, you can create subcircuits for an SR-Latch, save that as a Component, and then create a D-latch, where you can insert SR-Latches as subcircuits.
 1. You can scroll/pan the circuit viewport using two-finger drag (if you have a trackpad) or scroll-wheel drag (if you have a mouse).
+2. You can pinch to zoom the circuit canvas in or out.
 
 ### Creating a Circuit
 
@@ -44,42 +42,19 @@ We would like to keep the door open to sythesizing student designs onto an FPGA.
 
 ### Running a Simulation
 
-1. To run a simulation on a circuit you have drawn, choose Run from the command palette, or simply type "R" when the circuit area has keyboard focus.
+1. To run a simulation on a circuit you have drawn, choose the Run item from the Simulation menu.
 1. Your output components will glow blue to indicate they have a value
 
 ### Working with Files
 
-Since Golden Gates is a web app, it doesn't have direct access to the files on your computer's disk. However, you can upload and download files, with some variation by browser.
-
-1. When you work with a circuit, your changes are stored in your browser's localStorage. This is safe and convenient to use, but you can't submit your browser's localStorage to GitHub for a grade.
-1. To save a file to your computer's disk, use the Save command in the command palette, or simply type "S" when the circuit area has keyboard focus.
-    1. On Chromium-based browsers (Chrome, Edge, Brave, Arc), this opens a File Save picker where you can choose the folder and filename for your project.
-    1. On Safari and Firefox, saving your circuit makes a copy in the Downloads folder on your laptop. You'll have to move that file into your GitHub repo to get a grade.
-1. To open a saved circuit, you can drag/drop the JSON file into the circuit area. Or you can use the Open command in the command palette. 
-1. **Important** Golden Gates has no ability to save new updates to a previously-saved file. If you imagine the commands as "Save As" and "Save", Golden Gates has only "Save As".
+Golden Gates works primarily with projects (folders) which contain multiple circuits (files). Circuit (.ggc) files are stored on the local disk drive, and are suitable to be uploaded to GitHub for class assignments.
 
 ### Working with Memory
 
-Golden Gates contains a ROM component whose values can be loaded from a JSON file of this format:
-
-    [
-        0,
-        255,
-        "0xFF",
-        "0b11111111",
-        128,
-        "0x80",
-        "0b10000000",
-        64,
-        32,
-        16,
-        8,
-        4,
-        2,
-        1,
-        "0x00",
-        "0b00000000"
-    ]
+Golden Gates contains Register components and these memory components:
+1. ROM (read-only memory) components whose contents can be loaded from a .hex file
+1. RAM (random-access memory) can be accessed if your circuit implements Load or Store instructions
+1. RISC-V instruction ROM whose contents are RISC-V machine code instruction words generated by our integrated gg-asm RISC-V assembler
 
 ## Development
 
@@ -94,7 +69,7 @@ If you want to develop for Golden Gates, the tool chain works like this:
 1. Changes to some JS/CSS components can be hot-reloaded using [vite](https://vite.dev). However, changes to GGL Python code require a page reload.
 1. Unit test cases are developed using [vitest](https://vitest.dev), and can be run automatically during development using `npm run test`
 1. Human-readable strings are managed using `i18n` and locale files. New translations are welcome.
-1. At this time, the whole system runs in the browser, with no server (or "server-less") software
+1. The Vue web app and GGL simulation engine (see below) are packaged into an [Electron](https://www.electronjs.org/) app for MacOS and Windows.
 
 
 ### GGL
@@ -103,23 +78,23 @@ If you want to develop for Golden Gates, the tool chain works like this:
 1. GGL lives in its own repository ([usfca-cs-tools/ggl](https://github.com/usfca-cs-tools/ggl)) and is included here as a git submodule at `web/ggl-engine` so the engine can be shared with other repos. The Vue app serves it to Pyodide at `/ggl/` via `vite-plugin-static-copy` (see `web/vite.config.js`).
     1. After cloning, populate the submodule with `git submodule update --init`.
 1. GGL was derived by feeding the spec for [Digital](https://github.com/hneemann/digital) through OpenAI O3 to get a [Python spec](https://github.com/phpeterson-usf/golden-gates/blob/main/gglang/design/ggl-design-o3-deep-research-v2.md)
-1. Our GGL implementation can be unit-tested using our [autograder](https://github.com/phpeterson-usf/autograder) tool.
-    ```text
-    cd golden-gates/web/ggl-engine
-    grade test
-    ```
-    1. Autograder searches up the directory tree for [config.toml](https://github.com/usfca-cs-tools/ggl/blob/main/config.toml), and uses that to find the [test case files](https://github.com/usfca-cs-tools/ggl/blob/main/tests/ggl/ggl.toml). 
-1. The execution environment for browser-side Python is [pyodide](https://pyodide.org/en/stable/), which is why we have no server-side software to deploy (or pay for).
+1. Our GGL implementation can be unit-tested using [pytest](https://docs.pytest.org/en/stable/)
+1. The execution environment for Python is [pyodide](https://pyodide.org/en/stable/).
+
+### GG-ASM
+1. gg-asm is a simplified riscv64 assembler. It emits machine code instruction words for the subset of the ISA we teach in class. 
+2. gg-asm does not support privileged instructions, cross-module jumps or emit ELF executables.
+2. Just like ggl, gg-asm is implemented in python, runs in pyodide, and is integrated into Golden Gates as a git submodule
 
 ### Desktop app
 
-The Electron desktop app is built by the
+GitHub builds the Electron desktop app using the
 [`Build Desktop App`](.github/workflows/build-desktop.yml) workflow in two channels:
 
-- **Rolling `latest` (development).** Every push to `main` (and manual *Run
+- **Rolling (development).** Every push to `main` (and manual *Run
   workflow*) rebuilds and republishes the
   [`latest`](https://github.com/usfca-cs-tools/golden-gates/releases/tag/latest)
-  **prerelease** — always the newest build, at a stable URL. These are unvetted;
+  prerelease — always the newest build, at a stable URL. These are unvetted;
   the app's About box labels them a development build.
 - **Tagged releases (stable).** Pushing a semver tag cuts a permanent, named
   release with its own entry on the Releases page. Cut one whenever a build is
@@ -143,64 +118,25 @@ number as a build number (Windows file version / macOS `CFBundleVersion`).
 About Golden Gates* (Windows) shows the build identifier and states plainly
 whether it's a tagged release or a rolling development build.
 
-These builds are **ad-hoc signed but not notarized**, so the OS blocks them on
-first launch (after that, they open normally):
+These builds are ad-hoc signed, so the OS blocks them on
+first launch. After that, they open normally.
 
 - **macOS**: open the `.dmg` and drag the app to Applications, then launch it.
   When macOS blocks it, go to **System Settings → Privacy & Security**, scroll
-  to the bottom, and click **Open Anyway** (older macOS: right-click the app →
-  **Open**). Alternatively, in Terminal:
-  `xattr -dr com.apple.quarantine "/Applications/Golden Gates.app"`.
+  to the bottom, and click **Open Anyway** 
 - **Windows**: on the SmartScreen prompt, click **More info → Run anyway**.
 
 #### Code signing
 
-To remove the first-launch warnings entirely, the builds need real signing
-(both require paid certificates):
-
-- **Windows** signing is already wired into the workflow. Add two repository
-  secrets and the build signs the `.exe` automatically — no code change:
-  - `WIN_CSC_LINK` — the base64-encoded `.pfx` certificate
-    (`base64 -i cert.pfx | pbcopy`)
-  - `WIN_CSC_KEY_PASSWORD` — the certificate password
-
-  Without these secrets the Windows build is unsigned and SmartScreen shows an
-  "Unknown publisher" warning. Note: publicly-trusted OV/EV certificates can no
-  longer be exported as a `.pfx` file (the key must live on hardware), so this
-  file-based path suits an existing/enterprise cert; for a new public cert use a
-  cloud signing service (e.g. Azure Trusted Signing), which would need a
-  different workflow step.
-- **macOS** signing + notarization + auto-update is **fully wired but inert** —
-  it activates the moment the Developer ID secrets exist; no code change. Until
-  then macOS builds stay ad-hoc (they run, with the first-launch prompt above).
-
-  **To activate** (needs the Apple Developer Program, $99/yr — check for a USF
-  institutional account first), add these repository secrets:
-
-  | Secret | How to get it |
-  | --- | --- |
-  | `CSC_LINK` | base64 of your *Developer ID Application* `.p12` (`base64 -i cert.p12 \| pbcopy`) |
-  | `CSC_KEY_PASSWORD` | the `.p12` export password |
-  | `APPLE_ID` | your Apple ID email |
-  | `APPLE_APP_SPECIFIC_PASSWORD` | an app-specific password from appleid.apple.com |
-  | `APPLE_TEAM_ID` | your 10-char Team ID (developer.apple.com → Membership) |
-
-  With those set, cutting a **tag** (`git tag v… && git push`) produces a signed,
+1. MacOS builds are signed and notarized using an Apple Developer certificate.
+1. Windows builds are not signed.
+1. Cutting a tag (`git tag v… && git push`) produces a signed,
   notarized, stapled build — installs with no prompt. Only tagged (stable)
   releases are signed/notarized; rolling `latest` dev builds stay ad-hoc.
-
-  **Auto-update** then follows automatically: signed tagged builds check the
+1. Auto-update then follows automatically: tagged builds check the
   GitHub releases via `electron-updater` and update themselves between tags
-  (rolling prereleases are ignored). So students install once and every later
-  `v…` tag reaches them silently. It's gated on `build-info.json`'s `signed`
-  flag, so nothing self-updates until signing is live. (Windows auto-update
-  works even unsigned; only the first install trips SmartScreen.)
-
-  Mechanics, all keyed on the secrets so they no-op until then:
-  `scripts/notarize.cjs` (afterSign notarize hook), `scripts/afterpack-sign.cjs`
-  (stands down when a Developer ID is present), the `publish` config in
-  `package.json` (emits `latest*.yml` update metadata), and the sign/notarize
-  branch in `build-desktop.yml`.
+  (rolling prereleases are ignored). Windows auto-update
+  works even unsigned; only the first install trips SmartScreen.
 
 To build locally:
 
@@ -214,6 +150,5 @@ npx electron-builder --mac   # or --win
 ### Distribution
 
 Golden Gates ships as the Electron desktop app described above — end users
-download the nightly builds, and collaborators run the app locally with
-`npm run` (see [`web/README.md`](web/README.md)). There is no hosted web
-deployment.
+download the release builds, and collaborators run the app locally with
+`npm run` (see [`web/README.md`](web/README.md)) or build locally.
