@@ -938,6 +938,10 @@ export default {
         // The initial circuit is left to onMounted's restore (reopen-where-you-left-off); only
         // remember/restore across an actual tab switch.
         if (!oldId) return
+        // The selection is shared by all circuits, so it belongs to the circuit being left: clear
+        // it, or the inspector keeps showing a component from the old tab (issue #158), and Delete
+        // or a nudge could act on ids that don't belong to the new circuit.
+        clearSelection()
         const snapshot = captureViewport()
         if (snapshot) viewportByCircuit.set(oldId, snapshot)
         if (!newId) return

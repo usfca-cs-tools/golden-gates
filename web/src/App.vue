@@ -827,9 +827,16 @@ export default {
   },
 
   watch: {
-    // Watch for activeCircuit changes (tab switching) and update selectedCircuit if no component is selected
-    activeCircuit(newCircuit) {
-      if (!this.selectedComponent && newCircuit) {
+    // Tab switch: the inspector follows the newly active circuit. A component selected in the
+    // circuit being left no longer applies (the canvas clears its selection too), so show the new
+    // circuit's properties instead of the old component's (issue #158). A pinned component (live
+    // fetch) is an explicit choice and stays, via inspectedComponent.
+    activeCircuit(newCircuit, oldCircuit) {
+      if (!newCircuit) return
+      if (oldCircuit && newCircuit.id !== oldCircuit.id) {
+        this.selectedComponent = null
+      }
+      if (!this.selectedComponent) {
         this.selectedCircuit = newCircuit
       }
     },
