@@ -138,11 +138,15 @@ const cellMinWidth = computed(() => `${Math.max(5, Math.ceil(props.dataBits / 4)
 // Exact max cell value (2^dataBits - 1) as BigInt, so 64-bit data isn't rounded past 2**53.
 const maxDataValue = computed(() => 2n ** BigInt(props.dataBits) - 1n)
 
+// Filling or padding with zeros changes nothing the memory holds (a missing word reads as 0), so
+// it is not a user edit: tag it so it doesn't become an undo step.
+const NOT_AN_EDIT = { undoable: false }
+
 // Initialize data array if empty
 const data = ref([...props.modelValue])
 if (data.value.length === 0 && props.editable) {
   data.value = new Array(totalCells.value).fill(0)
-  emit('update:modelValue', data.value)
+  emit('update:modelValue', data.value, NOT_AN_EDIT)
 }
 
 // Watch for external changes
@@ -165,7 +169,7 @@ watch(
     const newSize = Math.pow(2, newBits)
     if (data.value.length < newSize) {
       data.value = [...data.value, ...new Array(newSize - data.value.length).fill(0)]
-      emit('update:modelValue', data.value)
+      emit('update:modelValue', data.value, NOT_AN_EDIT)
     }
   }
 )

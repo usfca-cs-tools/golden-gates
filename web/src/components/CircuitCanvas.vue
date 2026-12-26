@@ -224,6 +224,7 @@ import { useUndoHistory } from '../composables/useUndoHistory'
 import { useDigitalWiring } from '../composables/useDigitalWiring'
 import { useWiringMode } from '../composables/useWiringMode'
 import { applyWireEdit } from '../utils/digitalWiring'
+import { createEditCoalescer } from '../utils/componentEdit'
 
 export default {
   name: 'CircuitCanvas',
@@ -290,6 +291,8 @@ export default {
 
     // Undo history — snapshot-based, max 50 entries
     const undoHistory = useUndoHistory(props.circuitManager)
+    // Groups inspector keystrokes into undo steps (see updateComponent).
+    const inspectorEdits = createEditCoalescer()
 
     // Canvas operations
     const {
@@ -372,8 +375,15 @@ export default {
     const updateComponent = (component, options = {}) => {
       // Transient simulation writebacks shouldn't churn autosave (or mark dirty — see
       // updateComponentInCircuit): they carry no change worth persisting or restoring.
-      if (!options.transient && props.autosave) {
-        props.autosave.immediateAutosave()
+      if (!options.transient) {
+        // An inspector edit is an undo step; keystrokes in one field fold into one step.
+        const before = components.value.find(c => c.id === component.id)
+        const coalesceKey = inspectorEdits.keyFor(before, component, {
+          isRunning: props.isRunning,
+          undoable: options.undoable !== false
+        })
+        if (coalesceKey) undoHistory.pushSnapshot({ coalesceKey })
+        if (props.autosave) props.autosave.immediateAutosave()
       }
       return updateComponentBase(component, options)
     }
@@ -861,6 +871,9 @@ export default {
     watch(
       [selectedComponents, selection.selectedWires],
       () => {
+        // Moving on to something else ends a run of inspector keystrokes (see updateComponent).
+        inspectorEdits.end()
+        undoHistory.endCoalescing()
         emit('selectionChanged', {
           components: selectedComponents.value,
           wires: selection.selectedWires.value

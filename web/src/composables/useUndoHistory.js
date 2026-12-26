@@ -17,6 +17,9 @@ export function useUndoHistory(circuitManager) {
   // redoStack can never hold more than you've undone.
   const history = ref([])
   const redoStack = ref([])
+  // Key of the run of edits the top snapshot stands for (see pushSnapshot); null when the top
+  // snapshot must not absorb further edits.
+  let coalesceKey = null
 
   function takeSnapshot() {
     const circuit = circuitManager.activeCircuit?.value
@@ -45,9 +48,22 @@ export function useUndoHistory(circuitManager) {
     }
   }
 
-  /** Save a snapshot of the current circuit state onto the history stack. */
-  function pushSnapshot() {
+  /**
+   * Save a snapshot of the current circuit state onto the history stack.
+   *
+   * `coalesceKey` folds a run of edits into one undo step: the inspector emits an update per
+   * keystroke, so typing "G1" into a label would otherwise take two Ctrl+Z to undo. A push with
+   * the same key as the previous push, on the same tab, with nothing else touching the history
+   * in between, keeps the snapshot already taken before the first edit of the run.
+   */
+  function pushSnapshot({ coalesceKey: key = null } = {}) {
+    const top = history.value[history.value.length - 1]
+    if (key && key === coalesceKey && top?.tabId === circuitManager.activeTabId?.value) {
+      clearTestStatuses()
+      return
+    }
     const s = takeSnapshot()
+    coalesceKey = s ? key : null
     if (!s) return
     history.value.push(s)
     if (history.value.length > MAX_HISTORY) {
@@ -64,6 +80,7 @@ export function useUndoHistory(circuitManager) {
    * makes the two operations invertible.
    */
   function restoreFrom(from, to) {
+    coalesceKey = null
     if (from.value.length === 0) return
     const target = from.value.pop()
 
@@ -105,12 +122,19 @@ export function useUndoHistory(circuitManager) {
    * speculative edit (e.g. a drag-to-place that snapshotted on create but was then aborted)
    * so it leaves no phantom entry on the undo stack. */
   function dropLastSnapshot() {
+    coalesceKey = null
     history.value.pop()
+  }
+
+  /** End the current run of coalesced edits, e.g. when the user moves on to another component. */
+  function endCoalescing() {
+    coalesceKey = null
   }
 
   /** Drop all history — e.g. when loading a project replaces every circuit, so old snapshots
    * reference tabs that no longer exist. */
   function clear() {
+    coalesceKey = null
     history.value = []
     redoStack.value = []
   }
@@ -119,5 +143,14 @@ export function useUndoHistory(circuitManager) {
   const canUndo = computed(() => history.value.length > 0)
   const canRedo = computed(() => redoStack.value.length > 0)
 
-  return { pushSnapshot, dropLastSnapshot, undo, redo, clear, canUndo, canRedo }
+  return {
+    pushSnapshot,
+    dropLastSnapshot,
+    endCoalescing,
+    undo,
+    redo,
+    clear,
+    canUndo,
+    canRedo
+  }
 }

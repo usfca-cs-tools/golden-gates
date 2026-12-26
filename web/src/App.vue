@@ -420,7 +420,7 @@ export default {
       this.$refs.canvas?.focusCanvas?.()
     },
 
-    updateComponent(updatedComponent) {
+    updateComponent(updatedComponent, meta) {
       if (this.$refs.canvas) {
         // Capture the pre-update value to detect an actual change below. (Wires are
         // independent geometry: a component's ports moving does not drag attached
@@ -428,7 +428,7 @@ export default {
         // from wire/port coordinates at run time.)
         const oldComponent = this.$refs.canvas.components.find(c => c.id === updatedComponent.id)
 
-        this.$refs.canvas.updateComponent(updatedComponent)
+        this.$refs.canvas.updateComponent(updatedComponent, { undoable: meta?.undoable !== false })
 
         // If simulation is running and this is an input with a changed value, update Python
         if (
