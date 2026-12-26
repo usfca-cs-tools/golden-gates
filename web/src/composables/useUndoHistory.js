@@ -106,6 +106,9 @@ export function useUndoHistory(circuitManager) {
     circuit.components.splice(0, circuit.components.length, ...target.components)
     circuit.wires.splice(0, circuit.wires.length, ...target.wires)
     circuit.wireJunctions.splice(0, circuit.wireJunctions.length, ...target.wireJunctions)
+    // The circuit now differs from what was last saved; the save-on-quit prompt and the
+    // save-changed-circuits pass both go by this flag.
+    circuitManager.markCircuitAsModified?.(circuitManager.activeTabId?.value)
   }
 
   /** Restore the most recent snapshot from the history stack. */
