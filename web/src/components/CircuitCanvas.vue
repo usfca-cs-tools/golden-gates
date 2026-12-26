@@ -56,7 +56,8 @@
         :class="{
           dragging: isDragging() || isSelecting,
           'wire-drawing': drawingWire,
-          'junction-mode': isJunctionMode
+          'junction-mode': isJunctionMode,
+          'digital-wiring': isDigitalWiring
         }"
         :width="Math.max(canvasWidth * zoom, 10000)"
         :height="Math.max(canvasHeight * zoom, 10000)"
@@ -64,6 +65,7 @@
         @mousedown="onCanvasMouseDown"
         @mousemove="onCanvasMouseMove"
         @mouseup="handleMouseUp"
+        @contextmenu="handleContextMenu"
         @keydown="handleKeyDown"
         @keyup="handleKeyUp"
         tabindex="0"
@@ -219,6 +221,9 @@ import { useSelectionController } from '../composables/useSelectionController'
 import { useDragController } from '../composables/useDragController'
 import { useCanvasController } from '../composables/useCanvasController'
 import { useUndoHistory } from '../composables/useUndoHistory'
+import { useDigitalWiring } from '../composables/useDigitalWiring'
+import { useWiringMode } from '../composables/useWiringMode'
+import { applyWireEdit } from '../utils/digitalWiring'
 
 export default {
   name: 'CircuitCanvas',
@@ -500,6 +505,40 @@ export default {
     const { dragging, startDrag, startWireDrag, updateDrag, endDrag, nudgeSelection, isDragging } =
       dragAndDrop
 
+    // Digital-style wiring (toolbar toggle). Each committed leg is one undo step: snapshot, then
+    // merge/append the wire and its junctions in the active circuit's model in one go.
+    const { isDigitalWiring } = useWiringMode()
+    const digitalWiring = useDigitalWiring({
+      wireManagement,
+      getWires: () => wires.value,
+      getJunctions: () => wireJunctions.value,
+      getComponents: () => components.value,
+      circuitManager: props.circuitManager,
+      applyEdit: edit => {
+        const circuit = props.circuitManager.getCircuit(props.circuitManager.activeTabId.value)
+        if (!circuit?.wires) return
+        undoHistory.pushSnapshot()
+        if (props.autosave) {
+          props.autosave.immediateAutosave()
+        }
+        if (!circuit.wireJunctions) circuit.wireJunctions = []
+        // Merging removes wires, which shifts every later wire's index; selection is by index.
+        if (edit.removeIds.length) selection.clearSelection()
+        applyWireEdit(circuit.wires, circuit.wireJunctions, edit)
+        props.circuitManager.markCircuitAsModified(props.circuitManager.activeTabId.value)
+      }
+    })
+    // Switching modes, or tabs, mid-draw ends the drawing (Digital keeps the legs already placed).
+    watch(isDigitalWiring, () => {
+      if (drawingWire.value) cancelWireDrawing()
+    })
+    watch(
+      () => props.circuitManager.activeTabId.value,
+      () => {
+        if (digitalWiring.isDrawing.value) digitalWiring.stop()
+      }
+    )
+
     // Canvas interactions (controller layer) - must come after selection and dragAndDrop
     const canvasInteractions = useCanvasController(
       props.circuitManager,
@@ -511,7 +550,8 @@ export default {
         pushSnapshot: () => undoHistory.pushSnapshot(),
         undo: () => undoHistory.undo(),
         redo: () => undoHistory.redo()
-      }
+      },
+      { digitalWiring, isDigitalWiring }
     )
 
     const {
@@ -528,6 +568,7 @@ export default {
       handleWindowBlur,
       handleWireClick,
       handleWireMouseDown,
+      handleContextMenu,
       addComponentAtSmartPosition,
       addComponentAtPosition,
       getComponentDimensions
@@ -1106,6 +1147,8 @@ export default {
       handleEditSubcircuit,
       handleWireClick,
       handleWireMouseDown,
+      handleContextMenu,
+      isDigitalWiring,
       addComponentAtSmartPosition: insertComponentInView,
       beginPlacement,
       placeAt,
@@ -1192,6 +1235,11 @@ export default {
 
 .circuit-canvas.dragging {
   cursor: move;
+}
+
+/* Digital wiring: empty canvas is a wire-drawing surface, as in Digital */
+.circuit-canvas.digital-wiring:not(.dragging) {
+  cursor: crosshair;
 }
 
 /* Prevent text selection globally when dragging or selecting */

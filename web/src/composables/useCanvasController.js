@@ -13,7 +13,11 @@ export function useCanvasController(
   wireManagement,
   selection,
   dragAndDrop,
-  undoCallbacks = {}
+  undoCallbacks = {},
+  // Digital-style wiring (optional): { digitalWiring: useDigitalWiring instance,
+  // isDigitalWiring: Ref<boolean> }. When the ref is false — or absent — every handler below
+  // behaves exactly as Golden Gates wiring always has.
+  wiringOptions = {}
 ) {
   const { getMousePos, snapToGrid, gridSize } = canvasOperations
   const { clearSelection, selectComponent, deleteSelected, checkAndClearJustFinished } = selection
@@ -43,6 +47,79 @@ export function useCanvasController(
 
   // Store the last hovered wire for re-evaluation when mode changes
   let lastHoveredWireIndex = null
+
+  // ---- Digital-style wiring -------------------------------------------------------------------
+  const { digitalWiring = null, isDigitalWiring = null } = wiringOptions
+  const digitalMode = () => !!(digitalWiring && isDigitalWiring?.value)
+  const digitalDrawing = () => digitalMode() && digitalWiring.isDrawing.value
+
+  // Digital tells a click from a drag by how far the pointer travelled since the button went down;
+  // a click that ends a rubber-band or a wire drag must not start or extend a wire.
+  const CLICK_SLOP_PX = 4
+  let pointerDownAt = null
+  function notePointerDown(event) {
+    pointerDownAt = { x: event.clientX, y: event.clientY }
+  }
+  function movedSincePointerDown(event) {
+    if (!pointerDownAt || event.clientX === undefined) return false
+    return (
+      Math.abs(event.clientX - pointerDownAt.x) > CLICK_SLOP_PX ||
+      Math.abs(event.clientY - pointerDownAt.y) > CLICK_SLOP_PX
+    )
+  }
+
+  // Absolute grid position of the pin a connection-point element stands for.
+  function pinPosition(target) {
+    const component = activeCircuit.value?.components.find(
+      c => c.id === target.dataset.componentId
+    )
+    if (!component) return null
+    const connections = getComponentConnections(component)
+    const list = target.dataset.type === 'output' ? connections.outputs : connections.inputs
+    const port = list?.[parseInt(target.dataset.port)]
+    return port ? { x: component.x + port.x, y: component.y + port.y } : null
+  }
+
+  function snappedGridPosition(event) {
+    const grid = pixelToGrid(getMousePos(event))
+    return { x: Math.round(grid.x), y: Math.round(grid.y) }
+  }
+
+  // Left-click at p: start a wire there, or store the leg drawn so far (Digital stops on a pin or
+  // a wire, otherwise carries on from p).
+  function digitalClickAt(p) {
+    if (!p) return
+    if (digitalWiring.isDrawing.value) {
+      digitalWiring.commit(p)
+    } else {
+      clearSelection()
+      digitalWiring.start(p)
+    }
+  }
+
+  function handleDigitalCanvasClick(event) {
+    const wasDrag = movedSincePointerDown(event)
+    checkAndClearJustFinished() // a zero-size rubber band from the same click
+    if (wasDrag) return
+
+    const target = event.target
+    if (target.classList.contains('connection-point')) {
+      digitalClickAt(pinPosition(target))
+      return
+    }
+    // A plain click on a component body selects/moves it (handled on mousedown), as in Digital;
+    // only empty canvas starts a wire. While drawing, any click places the next leg.
+    if (digitalWiring.isDrawing.value || target === event.currentTarget) {
+      digitalClickAt(snappedGridPosition(event))
+    }
+  }
+
+  // Right-click: Digital stops the wire being drawn, keeping every leg already placed.
+  function handleContextMenu(event) {
+    if (!digitalMode()) return
+    event.preventDefault()
+    if (digitalWiring.isDrawing.value) digitalWiring.stop()
+  }
 
   // Debounce mechanism to prevent duplicate operations
   const OPERATION_DEBOUNCE_MS = 100
@@ -504,6 +581,11 @@ export function useCanvasController(
    * Handle canvas click events
    */
   function handleCanvasClick(event) {
+    if (digitalMode()) {
+      handleDigitalCanvasClick(event)
+      return
+    }
+
     // Ignore clicks if we just finished selecting
     if (checkAndClearJustFinished()) {
       return
@@ -547,6 +629,9 @@ export function useCanvasController(
    * Handle canvas mouse down events
    */
   function handleCanvasMouseDown(event) {
+    notePointerDown(event)
+    // Digital mode: only the primary button rubber-bands (right-click is "stop wire").
+    if (digitalMode() && event.button !== undefined && event.button !== 0) return
     // Only start selection on the canvas itself, not on components
     if (event.target === event.currentTarget && !drawingWire.value) {
       const pos = getMousePos(event)
@@ -563,6 +648,7 @@ export function useCanvasController(
     // Always update current mouse position for wire preview
     const pos = getMousePos(event)
     wireManagement.currentMousePos.value = pixelToGrid(pos) // Convert to grid units for wire system
+    if (digitalDrawing()) digitalWiring.move(wireManagement.currentMousePos.value)
 
     // Track which wire is being hovered for junction mode
     const target = event.target
@@ -680,12 +766,15 @@ export function useCanvasController(
       // Ctrl/Cmd+Y is the Windows-style Redo.
       if (isCtrlOrCmd && event.key.toLowerCase() === 'z') {
         event.preventDefault()
+        // The anchor may sit on a leg the undo removes; end the Digital drawing first.
+        if (digitalDrawing()) digitalWiring.stop()
         if (event.shiftKey) undoCallbacks.redo?.()
         else undoCallbacks.undo?.()
         return
       }
       if (isCtrlOrCmd && event.key.toLowerCase() === 'y') {
         event.preventDefault()
+        if (digitalDrawing()) digitalWiring.stop()
         undoCallbacks.redo?.()
         return
       }
@@ -712,6 +801,13 @@ export function useCanvasController(
       if (isCtrlOrCmd && event.key === 'd') {
         event.preventDefault()
         duplicateSelected()
+        return
+      }
+
+      // Digital's flip: swap which leg of the L comes first while drawing.
+      if (!isCtrlOrCmd && !event.altKey && event.key.toLowerCase() === 'f' && digitalDrawing()) {
+        event.preventDefault()
+        digitalWiring.flip()
         return
       }
 
@@ -747,7 +843,10 @@ export function useCanvasController(
 
     // Escape cancels an in-progress wire drawing or drag (restoring pre-drag positions).
     if (event.key === 'Escape') {
-      if (drawingWire.value) {
+      if (digitalDrawing()) {
+        // Digital: stop here, keeping the legs already placed.
+        digitalWiring.stop()
+      } else if (drawingWire.value) {
         cancelWireDrawing()
       } else if (isDragging()) {
         cancelDrag()
@@ -810,8 +909,9 @@ export function useCanvasController(
 
       // Check if this is a valid connection (different port type than what we started with)
       if (
-        wireManagement.startConnection.value &&
-        wireManagement.startConnection.value.portType !== portType
+        digitalDrawing() ||
+        (wireManagement.startConnection.value &&
+          wireManagement.startConnection.value.portType !== portType)
       ) {
         // Find the component to get the connection position
         const component = activeCircuit.value?.components.find(c => c.id === componentId)
@@ -867,6 +967,10 @@ export function useCanvasController(
    * Handle wire click events
    */
   function handleWireClick(index, event) {
+    if (digitalMode()) {
+      handleDigitalWireClick(index, event)
+      return
+    }
     // If we're drawing a wire and Alt is held, complete it with a junction
     if (drawingWire.value && event.altKey) {
       const pos = getMousePos(event) // Use pixel coordinates for junction finding
@@ -898,7 +1002,36 @@ export function useCanvasController(
   /**
    * Handle wire mouse down events
    */
+  // Digital mode: a plain click on a wire starts a wire there (continuing it from a free end, or
+  // branching off with a junction), or ends the wire being drawn on it. Ctrl/Cmd/Shift-click
+  // selects instead (Digital grabs wires with a modifier), so wires can still be moved and deleted.
+  // A wire's own end point when the click is within ~half a cell of it. Ends can sit on half-grid
+  // pins, which findClosestGridPointOnWire (whole grid points only) would miss.
+  function wireEndNear(index, mousePx) {
+    const wire = activeCircuit.value?.wires[index]
+    if (!wire?.points?.length) return null
+    const m = pixelToGrid(mousePx)
+    for (const end of [wire.points[0], wire.points[wire.points.length - 1]]) {
+      if (Math.abs(end.x - m.x) <= 0.6 && Math.abs(end.y - m.y) <= 0.6) return { x: end.x, y: end.y }
+    }
+    return null
+  }
+
+  function handleDigitalWireClick(index, event) {
+    event.stopPropagation()
+    const wasDrag = movedSincePointerDown(event)
+    if (wasDrag) return
+    const isSelectClick = event.metaKey || event.ctrlKey || event.shiftKey
+    if (isSelectClick && !digitalWiring.isDrawing.value) {
+      selection.selectWire(index, event.metaKey || event.ctrlKey)
+      return
+    }
+    const mouse = getMousePos(event)
+    digitalClickAt(wireEndNear(index, mouse) || wireManagement.findClosestGridPointOnWire(index, mouse))
+  }
+
   function handleWireMouseDown(wireIndex, event) {
+    notePointerDown(event)
     // Skip drag behavior if Alt is held (junction mode)
     if (event.altKey || isJunctionMode.value) {
       return // Let the click handler deal with junction creation
@@ -967,6 +1100,7 @@ export function useCanvasController(
     handleWindowBlur,
     handleWireClick,
     handleWireMouseDown,
+    handleContextMenu,
 
     // Component operations
     addComponentAtSmartPosition: addComponentAtSmartPositionWithSelection,
