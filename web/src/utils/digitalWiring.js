@@ -13,7 +13,7 @@
 // an edit to the arrays it is given.
 
 import { computeComponentPorts } from './portGeometry'
-import { normalizePolyline, pointOnPolyline } from './orthogonalRouting'
+import { pointOnPolyline } from './orthogonalRouting'
 
 // Ports and wire ends are matched by rounded coordinates, the same way ggl.view matches them
 // (some components put ports on half-grid positions).
@@ -24,6 +24,118 @@ export function posKey(p) {
 const samePoint = (a, b) => posKey(a) === posKey(b)
 const firstPoint = w => w.points[0]
 const lastPoint = w => w.points[w.points.length - 1]
+
+const EPS = 1e-6
+
+/**
+ * Drop repeated points and straight-through points (collinear, continuing the same way). Unlike
+ * normalizePolyline, a point where the wire turns back on itself is kept: dropping it would
+ * silently shorten the wire.
+ */
+export function cleanPolyline(points) {
+  const dedup = []
+  for (const p of points || []) {
+    if (!dedup.length || !samePoint(dedup[dedup.length - 1], p)) dedup.push({ x: p.x, y: p.y })
+  }
+  if (dedup.length <= 2) return dedup
+  const out = [dedup[0]]
+  for (let i = 1; i < dedup.length - 1; i++) {
+    const a = out[out.length - 1]
+    const b = dedup[i]
+    const c = dedup[i + 1]
+    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
+    const dot = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)
+    if (Math.abs(cross) < EPS && dot > 0) continue // straight through
+    out.push(b)
+  }
+  out.push(dedup[dedup.length - 1])
+  return out
+}
+
+/** Every port as {pos, direction}, absolute grid units. */
+export function listPorts(components, circuitManager = null) {
+  const out = []
+  for (const component of components || []) {
+    for (const port of computeComponentPorts(component, circuitManager)) {
+      out.push({
+        pos: { x: component.x + port.x, y: component.y + port.y },
+        direction: port.direction
+      })
+    }
+  }
+  return out
+}
+
+/**
+ * The port nearest p within `radius` grid cells on both axes, or null. Some pins sit off the grid
+ * (an AND gate's output is at x = n + 2/3); in Digital every pin is on the grid, so a click on the
+ * nearest grid point always hits it. This gives the same forgiveness.
+ */
+export function nearestPort(ports, p, radius = 0.5) {
+  let best = null
+  let bestDist = Infinity
+  for (const port of ports || []) {
+    const dx = Math.abs(port.pos.x - p.x)
+    const dy = Math.abs(port.pos.y - p.y)
+    if (dx > radius + EPS || dy > radius + EPS) continue
+    const d = dx + dy
+    if (d < bestDist) {
+      best = port.pos
+      bestDist = d
+    }
+  }
+  return best ? { x: best.x, y: best.y } : null
+}
+
+// Along the leg segment p->q, how far (0..1 of its length) do existing wires already lie on it,
+// starting at p? Digital merges overlapping collinear wires, so that part adds nothing.
+function coveredFraction(wires, p, q) {
+  const len = Math.abs(q.x - p.x) + Math.abs(q.y - p.y)
+  if (len < EPS) return 1
+  const horizontal = Math.abs(q.y - p.y) < EPS
+  const dir = horizontal ? Math.sign(q.x - p.x) : Math.sign(q.y - p.y)
+  const along = r => (horizontal ? (r.x - p.x) * dir : (r.y - p.y) * dir)
+  let reach = 0
+  let progressed = true
+  // Repeat: a run covered by one wire can continue on another collinear wire from its end.
+  while (progressed) {
+    progressed = false
+    const from = horizontal ? { x: p.x + reach * dir, y: p.y } : { x: p.x, y: p.y + reach * dir }
+    for (const w of wires) {
+      const pts = w?.points || []
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i]
+        const b = pts[i + 1]
+        const collinear = horizontal
+          ? Math.abs(a.y - p.y) < EPS && Math.abs(b.y - p.y) < EPS
+          : Math.abs(a.x - p.x) < EPS && Math.abs(b.x - p.x) < EPS
+        if (!collinear || !pointOnPolyline([a, b], from)) continue
+        const far = Math.min(Math.max(along(a), along(b)), len)
+        if (far > reach + EPS) {
+          reach = far
+          progressed = true
+        }
+      }
+    }
+  }
+  return reach / len
+}
+
+// Remove the leading run of the leg that already lies on existing wires.
+function trimCoveredStart(pts, wires) {
+  let out = pts.map(p => ({ x: p.x, y: p.y }))
+  while (out.length >= 2) {
+    const [p, q] = out
+    const f = coveredFraction(wires, p, q)
+    if (f >= 1 - EPS) {
+      out = out.slice(1) // whole first segment already drawn
+      continue
+    }
+    if (f > EPS) out[0] = { x: p.x + (q.x - p.x) * f, y: p.y + (q.y - p.y) * f }
+    break
+  }
+  return out
+}
 
 /**
  * Absolute grid positions of every component port.
@@ -119,12 +231,15 @@ function pointsEndingAt(w, p) {
  * }} null when the leg has zero length
  */
 export function commitDigitalWire({ wires, junctions, points, ports, newId }) {
-  // Drop repeated points first (normalizePolyline leaves 2-point input untouched), so a
-  // zero-length leg comes back as a single point. Digital drops zero-length wires too.
-  let pts = normalizePolyline(
-    (points || []).filter((p, i, all) => i === 0 || !samePoint(p, all[i - 1]))
-  )
+  // A zero-length leg comes back as a single point (Digital drops zero-length wires too). Parts of
+  // the leg that run along existing wires are trimmed off: drawing back over a wire adds nothing,
+  // and the rest of the leg then joins the wire where the overlap ends.
+  let pts = cleanPolyline(points)
+  pts = trimCoveredStart(pts, wires)
+  pts = trimCoveredStart(pts.reverse(), wires).reverse()
+  pts = cleanPolyline(pts)
   if (pts.length < 2) return null
+  const leg = pts.map(p => ({ x: p.x, y: p.y }))
 
   const start = { ...pts[0] }
   const end = { ...pts[pts.length - 1] }
@@ -146,7 +261,7 @@ export function commitDigitalWire({ wires, junctions, points, ports, newId }) {
     pts = [...pts, ...pointsEndingAt(wires[endEnd.index], end).reverse().slice(1)]
     removeIndices.add(endEnd.index)
   }
-  pts = normalizePolyline(pts)
+  pts = cleanPolyline(pts)
 
   // Orient like a Golden Gates wire: output port at the start, input port at the end.
   const typeAt = p => ports.get(posKey(p))
@@ -179,15 +294,23 @@ export function commitDigitalWire({ wires, junctions, points, ports, newId }) {
       })
     }
   }
-  // ...and where an existing dangling end lies on the new wire's interior (Digital connects a wire
-  // end that touches another wire anywhere along it).
+  // ...and wherever a corner or end of one wire lies on the other (Digital wires are single
+  // segments, so an L's corner is two segment ends and connects whatever it touches). Plain
+  // crossings, where neither wire has a vertex, stay unconnected — as in Digital. Ports are left
+  // to the endpoint matching above.
+  const free = p => !ports.has(posKey(p)) && !samePoint(p, head) && !samePoint(p, tail)
+  for (const v of leg.slice(1, -1)) {
+    if (!free(v) || hasJunctionAt(v)) continue
+    const host = wireCovering(wires, v, removeIndices)
+    if (host !== -1) {
+      addJunctions.push({ pos: { x: v.x, y: v.y }, sourceWireIndex: host, connectedWireId: newId })
+    }
+  }
   wires.forEach((w, i) => {
     if (removeIndices.has(i) || !w?.points?.length) return
-    for (const p of [firstPoint(w), lastPoint(w)]) {
-      if (ports.has(posKey(p))) continue
-      if (samePoint(p, head) || samePoint(p, tail)) continue
-      if (!pointOnPolyline(pts, p) || hasJunctionAt(p)) continue
-      addJunctions.push({ pos: { x: p.x, y: p.y }, sourceWireIndex: -1, connectedWireId: w.id })
+    for (const v of w.points) {
+      if (!free(v) || hasJunctionAt(v) || !pointOnPolyline(leg, v)) continue
+      addJunctions.push({ pos: { x: v.x, y: v.y }, sourceWireIndex: -1, connectedWireId: w.id })
     }
   })
 

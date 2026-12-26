@@ -1,6 +1,12 @@
 import { ref, computed } from 'vue'
 import { routeOrthogonal } from '../utils/orthogonalRouting'
-import { buildPortIndex, commitDigitalWire, findWireAt, posKey } from '../utils/digitalWiring'
+import {
+  applyWireEdit,
+  buildPortIndex,
+  commitDigitalWire,
+  findWireAt,
+  posKey
+} from '../utils/digitalWiring'
 
 let idSequence = 0
 // 'wire_' prefix: useAppController routes engine step events to wires by that prefix.
@@ -21,7 +27,8 @@ const nextWireId = () => `wire_${Date.now()}_${idSequence++}`
  * @param {() => Array} deps.getJunctions
  * @param {() => Array} deps.getComponents
  * @param {Object|null} deps.circuitManager  for subcircuit port geometry
- * @param {(edit: Object) => void} deps.applyEdit  stores an edit from commitDigitalWire as one undo step
+ * @param {(edits: Object[]) => void} deps.applyEdit  stores edits from commitDigitalWire, in order,
+ *   as ONE undo step
  */
 export function useDigitalWiring({
   wireManagement,
@@ -83,14 +90,30 @@ export function useDigitalWiring({
     // e.g. clicking the anchor again) finishes it.
     const endsHere = ports.has(posKey(target)) || findWireAt(wires, target) !== null
 
-    const edit = commitDigitalWire({
-      wires,
-      junctions: getJunctions(),
-      points,
-      ports,
-      newId: nextWireId()
-    })
-    if (edit) applyEdit(edit)
+    // An L is two segments in Digital, so a corner that lands on a pin connects to it. Golden
+    // Gates matches pins only at wire ends, so split the leg there: each piece is its own edit,
+    // computed against the circuit as the previous piece left it, and all are stored together.
+    const pieces = [[points[0]]]
+    for (let i = 1; i < points.length; i++) {
+      pieces[pieces.length - 1].push(points[i])
+      if (i < points.length - 1 && ports.has(posKey(points[i]))) pieces.push([points[i]])
+    }
+    const scratchWires = [...wires]
+    const scratchJunctions = getJunctions().map(j => ({ ...j, pos: { ...j.pos } }))
+    const edits = []
+    for (const piece of pieces) {
+      const edit = commitDigitalWire({
+        wires: scratchWires,
+        junctions: scratchJunctions,
+        points: piece,
+        ports,
+        newId: nextWireId()
+      })
+      if (!edit) continue
+      edits.push(edit)
+      applyWireEdit(scratchWires, scratchJunctions, edit)
+    }
+    if (edits.length) applyEdit(edits)
 
     if (endsHere) {
       stop()

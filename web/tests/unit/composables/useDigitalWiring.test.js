@@ -28,7 +28,7 @@ describe('useDigitalWiring', () => {
     wires = ref([])
     junctions = ref([])
     wm = useWireController(components, 20, { wires, wireJunctions: junctions })
-    applyEdit = vi.fn(edit => applyWireEdit(wires.value, junctions.value, edit))
+    applyEdit = vi.fn(edits => edits.forEach(e => applyWireEdit(wires.value, junctions.value, e)))
     digital = useDigitalWiring({
       wireManagement: wm,
       getWires: () => wires.value,
@@ -159,6 +159,18 @@ describe('useDigitalWiring', () => {
     expect(digital.isDrawing.value).toBe(false)
     expect(digital.commit(P(5, 5))).toBe('stop')
     expect(applyEdit).not.toHaveBeenCalled()
+  })
+
+  it('an L whose corner lands on a pin connects there: two wires, one undo step', () => {
+    // from below the AND input, go up first then left: the L's corner is exactly the pin
+    digital.start(P(gateInput.x, gateInput.y + 4))
+    digital.move(P(gateInput.x, gateInput.y + 3))
+    expect(wm.wireDirection.value).toBe('vertical')
+    expect(digital.commit(P(gateInput.x - 5, gateInput.y))).toBe('continue')
+    expect(applyEdit).toHaveBeenCalledTimes(1)
+    expect(wires.value).toHaveLength(2)
+    const ends = wires.value.flatMap(w => [w.points[0], w.points[w.points.length - 1]])
+    expect(ends.filter(e => e.x === gateInput.x && e.y === gateInput.y)).toHaveLength(2)
   })
 
   it('gives every committed wire a unique wire_ id', () => {

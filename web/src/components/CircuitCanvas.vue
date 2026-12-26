@@ -505,8 +505,8 @@ export default {
     const { dragging, startDrag, startWireDrag, updateDrag, endDrag, nudgeSelection, isDragging } =
       dragAndDrop
 
-    // Digital-style wiring (toolbar toggle). Each committed leg is one undo step: snapshot, then
-    // merge/append the wire and its junctions in the active circuit's model in one go.
+    // Digital-style wiring (toolbar toggle). Each click is one undo step: snapshot, then
+    // merge/append the wire(s) and junctions in the active circuit's model in one go.
     const { isDigitalWiring } = useWiringMode()
     const digitalWiring = useDigitalWiring({
       wireManagement,
@@ -514,7 +514,7 @@ export default {
       getJunctions: () => wireJunctions.value,
       getComponents: () => components.value,
       circuitManager: props.circuitManager,
-      applyEdit: edit => {
+      applyEdit: edits => {
         const circuit = props.circuitManager.getCircuit(props.circuitManager.activeTabId.value)
         if (!circuit?.wires) return
         undoHistory.pushSnapshot()
@@ -523,8 +523,8 @@ export default {
         }
         if (!circuit.wireJunctions) circuit.wireJunctions = []
         // Merging removes wires, which shifts every later wire's index; selection is by index.
-        if (edit.removeIds.length) selection.clearSelection()
-        applyWireEdit(circuit.wires, circuit.wireJunctions, edit)
+        if (edits.some(edit => edit.removeIds.length)) selection.clearSelection()
+        edits.forEach(edit => applyWireEdit(circuit.wires, circuit.wireJunctions, edit))
         props.circuitManager.markCircuitAsModified(props.circuitManager.activeTabId.value)
       }
     })
@@ -551,7 +551,7 @@ export default {
         undo: () => undoHistory.undo(),
         redo: () => undoHistory.redo()
       },
-      { digitalWiring, isDigitalWiring }
+      { digitalWiring, isDigitalWiring, isRunning: () => props.isRunning }
     )
 
     const {

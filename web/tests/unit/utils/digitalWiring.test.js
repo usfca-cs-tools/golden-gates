@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
+  cleanPolyline,
+  nearestPort,
   posKey,
   buildPortIndex,
   findWireAt,
@@ -216,5 +218,77 @@ describe('recomputeJunctionSources', () => {
     const junctions = [{ pos: P(9, 9), sourceWireIndex: 3, connectedWireId: 'b' }]
     recomputeJunctionSources(wires, junctions)
     expect(junctions[0].sourceWireIndex).toBe(3)
+  })
+})
+
+describe('cleanPolyline', () => {
+  it('drops repeats and straight-through points but keeps a turn-back point', () => {
+    expect(cleanPolyline([P(0, 0), P(0, 0), P(5, 0), P(9, 0)])).toEqual([P(0, 0), P(9, 0)])
+    expect(cleanPolyline([P(10, 0), P(20, 0), P(5, 0)])).toEqual([P(10, 0), P(20, 0), P(5, 0)])
+  })
+})
+
+describe('commitDigitalWire — overlaps and corners (Digital semantics)', () => {
+  it('a leg running back along an existing wire adds nothing', () => {
+    const a = wire('a', [P(10, 10), P(20, 10)])
+    expect(commit([a], [], [P(20, 10), P(15, 10)])).toBeNull()
+  })
+
+  it('a leg folding back past the start keeps the whole span (no wire is shortened)', () => {
+    const a = wire('a', [P(10, 10), P(20, 10)])
+    const edit = commit([a], [], [P(20, 10), P(5, 10)])
+    expect(edit.removeIds).toEqual(['a'])
+    const xs = edit.wire.points.map(p => p.x).sort((m, n) => m - n)
+    expect(xs[0]).toBe(5)
+    expect(xs[xs.length - 1]).toBe(20)
+    expect(edit.wire.points).toHaveLength(2)
+  })
+
+  it('folding back over a branched wire keeps the branch on the wire', () => {
+    const a = wire('a', [P(10, 10), P(20, 10)])
+    const br = wire('br', [P(15, 20), P(15, 10)])
+    const junctions = [{ pos: P(15, 10), sourceWireIndex: 0, connectedWireId: 'br' }]
+    const wires = [a, br]
+    const edit = commit(wires, junctions, [P(20, 10), P(5, 10)])
+    applyWireEdit(wires, junctions, edit)
+    const merged = wires.find(w => w.id === 'wire_new')
+    const covers = x => {
+      const xs = merged.points.map(p => p.x)
+      return Math.min(...xs) <= x && x <= Math.max(...xs)
+    }
+    expect(covers(15)).toBe(true)
+    expect(covers(20)).toBe(true)
+    expect(wires[junctions[0].sourceWireIndex].id).toBe('wire_new')
+  })
+
+  it("the leg's corner landing on another wire's corner connects with a junction", () => {
+    const c = wire('c', [P(5, 10), P(5, 3), P(12, 3)])
+    const edit = commit([c], [], [P(0, 3), P(5, 3), P(5, -4)])
+    expect(edit.addJunctions.map(j => j.pos)).toEqual([P(5, 3)])
+  })
+
+  it("an existing wire's corner lying on the new leg connects with a junction", () => {
+    const u = wire('u', [P(7, 9), P(10, 9), P(10, 14), P(16, 14), P(16, 8), P(19, 8)])
+    const edit = commit([u], [], [P(8, 16), P(8, 14), P(18, 14)])
+    // the leg lies over the U's bottom, so both of its corners connect
+    expect(edit.addJunctions.map(j => j.pos)).toEqual([P(10, 14), P(16, 14)])
+  })
+
+  it('plain crossings (no corner or end on the other wire) do not connect', () => {
+    const v = wire('v', [P(5, 0), P(5, 10)])
+    const edit = commit([v], [], [P(0, 5), P(10, 5)])
+    expect(edit.addJunctions).toEqual([])
+  })
+})
+
+describe('nearestPort', () => {
+  it('returns the port within half a cell of the point, else null', () => {
+    const list = [
+      { pos: P(22.667, 9), direction: 'output' },
+      { pos: P(19, 8), direction: 'input' }
+    ]
+    expect(nearestPort(list, P(23, 9))).toEqual(P(22.667, 9))
+    expect(nearestPort(list, P(23.3, 9))).toBeNull()
+    expect(nearestPort(list, P(19.2, 7.7))).toEqual(P(19, 8))
   })
 })

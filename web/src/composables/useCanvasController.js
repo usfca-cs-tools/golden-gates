@@ -2,6 +2,7 @@ import { ref, computed } from 'vue'
 import { useComponentController } from './useComponentController'
 import { useClipboard } from './useClipboard'
 import { GRID_SIZE, gridToPixel, pixelToGrid } from '../utils/constants'
+import { listPorts, nearestPort, recomputeJunctionSources } from '../utils/digitalWiring'
 
 /**
  * Canvas Interactions - UI interaction logic for circuit canvas
@@ -49,7 +50,7 @@ export function useCanvasController(
   let lastHoveredWireIndex = null
 
   // ---- Digital-style wiring -------------------------------------------------------------------
-  const { digitalWiring = null, isDigitalWiring = null } = wiringOptions
+  const { digitalWiring = null, isDigitalWiring = null, isRunning = () => false } = wiringOptions
   const digitalMode = () => !!(digitalWiring && isDigitalWiring?.value)
   const digitalDrawing = () => digitalMode() && digitalWiring.isDrawing.value
 
@@ -78,9 +79,13 @@ export function useCanvasController(
     return port ? { x: component.x + port.x, y: component.y + port.y } : null
   }
 
+  // Nearest grid point — or a pin, when one is within half a cell. Some pins sit off the grid
+  // (an AND output is at x = n + 2/3); in Digital every pin is on it, so clicking the nearest grid
+  // point always hits the pin. Without this a near miss would leave an invisible gap.
   function snappedGridPosition(event) {
     const grid = pixelToGrid(getMousePos(event))
-    return { x: Math.round(grid.x), y: Math.round(grid.y) }
+    const pin = nearestPort(listPorts(activeCircuit.value?.components, circuitManager), grid)
+    return pin || { x: Math.round(grid.x), y: Math.round(grid.y) }
   }
 
   // Left-click at p: start a wire there, or store the leg drawn so far (Digital stops on a pin or
@@ -105,9 +110,18 @@ export function useCanvasController(
       digitalClickAt(pinPosition(target))
       return
     }
+    const onEmptyCanvas = target === event.currentTarget
+    if (isRunning()) {
+      // While the sim runs, component clicks operate inputs/clocks, so they never place a leg,
+      // and a stray canvas click doesn't start a wire. A wire already being drawn can carry on.
+      if (onEmptyCanvas && digitalWiring.isDrawing.value) {
+        digitalClickAt(snappedGridPosition(event))
+      }
+      return
+    }
     // A plain click on a component body selects/moves it (handled on mousedown), as in Digital;
     // only empty canvas starts a wire. While drawing, any click places the next leg.
-    if (digitalWiring.isDrawing.value || target === event.currentTarget) {
+    if (digitalWiring.isDrawing.value || onEmptyCanvas) {
       digitalClickAt(snappedGridPosition(event))
     }
   }
@@ -309,9 +323,11 @@ export function useCanvasController(
       if (pastedElements.junctions) {
         const circuit = activeCircuit.value
         if (circuit && circuit.wireJunctions) {
+          // The copied index names the ORIGINAL trunk; resolve the pasted one by geometry.
           pastedElements.junctions.forEach(junction => {
-            circuit.wireJunctions.push(junction)
+            circuit.wireJunctions.push({ ...junction, sourceWireIndex: -1 })
           })
+          recomputeJunctionSources(circuit.wires, circuit.wireJunctions)
         }
       }
 
@@ -370,8 +386,9 @@ export function useCanvasController(
         const circuit = activeCircuit.value
         if (circuit && circuit.wireJunctions) {
           duplicatedElements.junctions.forEach(junction => {
-            circuit.wireJunctions.push(junction)
+            circuit.wireJunctions.push({ ...junction, sourceWireIndex: -1 })
           })
+          recomputeJunctionSources(circuit.wires, circuit.wireJunctions)
         }
       }
 
@@ -406,6 +423,12 @@ export function useCanvasController(
 
       // Get the indices and IDs of wires to be deleted
       const circuit = activeCircuit.value
+      // A junction's sourceWireIndex goes stale whenever an earlier wire is removed; re-resolve
+      // any stale ones by geometry first, so the cleanup below removes the right junctions.
+      // (Indices that still point at a wire covering the junction are left untouched.)
+      if (circuit?.wireJunctions?.length) {
+        recomputeJunctionSources(circuit.wires, circuit.wireJunctions)
+      }
       const deletedWireIds = []
       const deletedWireIndices = []
 
@@ -447,6 +470,8 @@ export function useCanvasController(
           .forEach(index => {
             circuit.wireJunctions.splice(index, 1)
           })
+        // Remaining wires shifted down; keep the surviving junctions pointing at their wires.
+        recomputeJunctionSources(circuit.wires, circuit.wireJunctions)
       }
 
       // Clear selection after deletion
@@ -1021,7 +1046,10 @@ export function useCanvasController(
     const wasDrag = movedSincePointerDown(event)
     if (wasDrag) return
     const isSelectClick = event.metaKey || event.ctrlKey || event.shiftKey
-    if (isSelectClick && !digitalWiring.isDrawing.value) {
+    // While the sim runs, a wire click only selects (as in Golden Gates mode) unless a wire is
+    // already being drawn.
+    const selectOnly = isRunning() && !digitalWiring.isDrawing.value
+    if ((isSelectClick || selectOnly) && !digitalWiring.isDrawing.value) {
       selection.selectWire(index, event.metaKey || event.ctrlKey)
       return
     }

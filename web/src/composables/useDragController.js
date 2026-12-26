@@ -93,6 +93,25 @@ export function useDragController(
     const movingAnchors = new Map(movingPortSet)
     const records = new Map()
 
+    // A wire end that touches nothing — no pin, no other wire — can only come from Digital-style
+    // wiring (a wire left dangling). Golden Gates wires always end on pins, so this never applies
+    // to them.
+    let pinKeys = null
+    const isLooseEnd = (p, selfIndex) => {
+      if (!pinKeys) {
+        pinKeys = new Set()
+        for (const comp of components.value) {
+          for (const port of computeComponentPorts(comp, circuitManager)) {
+            pinKeys.add(keyOf(comp.x + port.x, comp.y + port.y))
+          }
+        }
+      }
+      if (pinKeys.has(keyOf(p.x, p.y))) return false
+      return !wires.value.some(
+        (w, i) => i !== selfIndex && w.points?.length && pointOnPolyline(w.points, p)
+      )
+    }
+
     const evaluate = (wire, index) => {
       const pts = wire.points
       if (!pts || pts.length === 0) return null
@@ -104,6 +123,12 @@ export function useDragController(
       let moveType
       if (anchorStart && anchorEnd)
         moveType = 'rigid' // both ends on moving anchors -> translate
+      else if (
+        selected &&
+        (anchorStart || anchorEnd) &&
+        isLooseEnd(anchorStart ? pts[pts.length - 1] : pts[0], index)
+      )
+        moveType = 'rigid' // selected wire whose other end is loose (Digital-style dangling) -> translate
       else if (anchorStart) moveType = 'stretchStart'
       else if (anchorEnd) moveType = 'stretchEnd'
       else if (selected)

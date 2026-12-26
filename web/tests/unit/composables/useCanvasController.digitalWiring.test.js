@@ -20,7 +20,7 @@ const absPort = dir => {
 const portIndexOf = dir =>
   ports.filter(q => q.direction === dir).indexOf(ports.find(q => q.direction === dir))
 
-function setup({ digital = true } = {}) {
+function setup({ digital = true, running = false } = {}) {
   const circuit = ref({ components: [gate], wires: [], wireJunctions: [] })
   const components = ref(circuit.value.components)
   const wires = ref(circuit.value.wires)
@@ -38,9 +38,9 @@ function setup({ digital = true } = {}) {
     getWires: () => wires.value,
     getJunctions: () => junctions.value,
     getComponents: () => components.value,
-    applyEdit: edit => {
+    applyEdit: edits => {
       pushSnapshot()
-      applyWireEdit(wires.value, junctions.value, edit)
+      edits.forEach(edit => applyWireEdit(wires.value, junctions.value, edit))
     }
   })
   const selection = {
@@ -57,6 +57,7 @@ function setup({ digital = true } = {}) {
     endSelection: vi.fn()
   }
   const isDigitalWiring = ref(digital)
+  const isRunning = ref(running)
   const controller = useCanvasController(
     circuitManager,
     {
@@ -77,7 +78,7 @@ function setup({ digital = true } = {}) {
       dragging: ref(null)
     },
     { undo: vi.fn(), redo: vi.fn(), pushSnapshot },
-    { digitalWiring, isDigitalWiring }
+    { digitalWiring, isDigitalWiring, isRunning: () => isRunning.value }
   )
   return {
     controller,
@@ -87,6 +88,7 @@ function setup({ digital = true } = {}) {
     selection,
     digitalWiring,
     isDigitalWiring,
+    isRunning,
     pushSnapshot
   }
 }
@@ -281,6 +283,30 @@ describe('Digital wiring through the canvas controller', () => {
     expect(c.digitalWiring.isDrawing.value).toBe(false)
   })
 
+  it('a click within half a cell of an off-grid pin lands on the pin', () => {
+    const out = absPort('output') // the AND output sits off the whole grid
+    clickCanvas(c, P(Math.round(out.x) + 5, out.y))
+    // aim at the grid point nearest the pin, not the pin itself
+    const nearPx = gridToPixel(P(Math.round(out.x), out.y))
+    c.controller.handleCanvasMouseDown({
+      target: canvasEl,
+      currentTarget: canvasEl,
+      button: 0,
+      clientX: 1,
+      clientY: 1
+    })
+    c.controller.handleCanvasClick({
+      target: canvasEl,
+      currentTarget: canvasEl,
+      clientX: 1,
+      clientY: 1,
+      px: nearPx
+    })
+    expect(c.digitalWiring.isDrawing.value).toBe(false) // landed on a pin -> wire finished
+    const w = c.wires.value[0]
+    expect(w.startConnection.pos).toEqual(out)
+  })
+
   it('F flips the L while drawing', () => {
     clickCanvas(c, P(2, 2))
     moveTo(c, P(6, 6))
@@ -315,6 +341,53 @@ describe('Digital wiring through the canvas controller', () => {
     const ev = { preventDefault: vi.fn() }
     c.controller.handleContextMenu(ev)
     expect(ev.preventDefault).not.toHaveBeenCalled()
+  })
+})
+
+describe('Digital wiring while the simulation is running', () => {
+  it('a click on a component body (e.g. toggling an Input) never places a leg', () => {
+    const c = setup({ running: true })
+    clickPin(c, 'output')
+    expect(c.digitalWiring.isDrawing.value).toBe(true)
+    const body = { classList: { contains: () => false } }
+    c.controller.handleCanvasMouseDown({
+      target: body,
+      currentTarget: canvasEl,
+      button: 0,
+      clientX: 1,
+      clientY: 1
+    })
+    c.controller.handleCanvasClick({
+      target: body,
+      currentTarget: canvasEl,
+      clientX: 1,
+      clientY: 1,
+      px: gridToPixel(P(5, 5))
+    })
+    expect(c.wires.value).toHaveLength(0)
+    expect(c.digitalWiring.isDrawing.value).toBe(true)
+  })
+
+  it('empty-canvas and wire clicks do not start wires; a wire click selects', () => {
+    const c = setup({ running: true })
+    clickCanvas(c, P(2, 2))
+    expect(c.digitalWiring.isDrawing.value).toBe(false)
+    c.wires.value.push({
+      id: 'w',
+      points: [P(0, 0), P(8, 0)],
+      startConnection: { pos: P(0, 0), portType: 'output' },
+      endConnection: { pos: P(8, 0), portType: 'input' }
+    })
+    clickWire(c, 0, P(4, 0))
+    expect(c.digitalWiring.isDrawing.value).toBe(false)
+    expect(c.selection.selectWire).toHaveBeenCalledWith(0, false)
+  })
+
+  it('pins still start and finish wires, as in Golden Gates mode', () => {
+    const c = setup({ running: true })
+    clickPin(c, 'output')
+    clickCanvas(c, P(30, 4))
+    expect(c.wires.value).toHaveLength(1)
   })
 })
 
