@@ -658,6 +658,10 @@ export default {
           // Clear the canvas if it exists
           if (this.$refs.canvas) {
             this.$refs.canvas.clearCircuit()
+            // Every circuit is gone, as after loading a project. A fresh circuit can reuse an old
+            // id ("Circuit1"), so leftover snapshots would pass undo's dead-tab guard and paste
+            // cleared content into it.
+            this.$refs.canvas.resetUndoHistory()
           }
 
           // Force a refresh of the selected circuit

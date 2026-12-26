@@ -1185,6 +1185,11 @@ export function useAppController(circuitManager) {
 
         restoringTabs = false
         saveOpenTabState() // persist the initial/restored set for this project
+
+        // Every circuit was replaced. Circuit ids come from file names, so old snapshots can
+        // share a tab id with the new project and slip past undo's dead-tab guard: drop them, as
+        // the web drop path does.
+        canvasRef?.resetUndoHistory?.()
       }
 
       if (hasExistingWork) {
