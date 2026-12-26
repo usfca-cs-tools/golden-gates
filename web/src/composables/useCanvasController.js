@@ -70,9 +70,7 @@ export function useCanvasController(
 
   // Absolute grid position of the pin a connection-point element stands for.
   function pinPosition(target) {
-    const component = activeCircuit.value?.components.find(
-      c => c.id === target.dataset.componentId
-    )
+    const component = activeCircuit.value?.components.find(c => c.id === target.dataset.componentId)
     if (!component) return null
     const connections = getComponentConnections(component)
     const list = target.dataset.type === 'output' ? connections.outputs : connections.inputs
@@ -1012,7 +1010,8 @@ export function useCanvasController(
     if (!wire?.points?.length) return null
     const m = pixelToGrid(mousePx)
     for (const end of [wire.points[0], wire.points[wire.points.length - 1]]) {
-      if (Math.abs(end.x - m.x) <= 0.6 && Math.abs(end.y - m.y) <= 0.6) return { x: end.x, y: end.y }
+      if (Math.abs(end.x - m.x) <= 0.6 && Math.abs(end.y - m.y) <= 0.6)
+        return { x: end.x, y: end.y }
     }
     return null
   }
@@ -1027,7 +1026,9 @@ export function useCanvasController(
       return
     }
     const mouse = getMousePos(event)
-    digitalClickAt(wireEndNear(index, mouse) || wireManagement.findClosestGridPointOnWire(index, mouse))
+    digitalClickAt(
+      wireEndNear(index, mouse) || wireManagement.findClosestGridPointOnWire(index, mouse)
+    )
   }
 
   function handleWireMouseDown(wireIndex, event) {

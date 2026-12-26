@@ -117,7 +117,9 @@ describe('commitDigitalWire', () => {
     const trunk = wire('t', [P(0, 0), P(10, 0)])
     const edit = commit([trunk], [], [P(5, 6), P(5, 0)])
     expect(edit.removeIds).toEqual([])
-    expect(edit.addJunctions).toEqual([{ pos: P(5, 0), sourceWireIndex: 0, connectedWireId: 'wire_new' }])
+    expect(edit.addJunctions).toEqual([
+      { pos: P(5, 0), sourceWireIndex: 0, connectedWireId: 'wire_new' }
+    ])
   })
 
   it('starting on a vertex in the middle of a wire adds a junction', () => {

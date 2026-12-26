@@ -17,7 +17,8 @@ const absPort = dir => {
   const p = ports.find(q => q.direction === dir)
   return P(gate.x + p.x, gate.y + p.y)
 }
-const portIndexOf = dir => ports.filter(q => q.direction === dir).indexOf(ports.find(q => q.direction === dir))
+const portIndexOf = dir =>
+  ports.filter(q => q.direction === dir).indexOf(ports.find(q => q.direction === dir))
 
 function setup({ digital = true } = {}) {
   const circuit = ref({ components: [gate], wires: [], wireJunctions: [] })
@@ -78,7 +79,16 @@ function setup({ digital = true } = {}) {
     { undo: vi.fn(), redo: vi.fn(), pushSnapshot },
     { digitalWiring, isDigitalWiring }
   )
-  return { controller, wm, wires, junctions, selection, digitalWiring, isDigitalWiring, pushSnapshot }
+  return {
+    controller,
+    wm,
+    wires,
+    junctions,
+    selection,
+    digitalWiring,
+    isDigitalWiring,
+    pushSnapshot
+  }
 }
 
 const canvasEl = { classList: { contains: () => false } }
@@ -115,8 +125,20 @@ function clickPin(c, dir) {
     classList: { contains: cls => cls === 'connection-point' },
     dataset: { componentId: gate.id, port: String(portIndexOf(dir)), type: dir }
   }
-  c.controller.handleCanvasMouseDown({ target, currentTarget: canvasEl, button: 0, clientX: 5, clientY: 5 })
-  c.controller.handleCanvasClick({ target, currentTarget: canvasEl, clientX: 5, clientY: 5, px: gridToPixel(absPort(dir)) })
+  c.controller.handleCanvasMouseDown({
+    target,
+    currentTarget: canvasEl,
+    button: 0,
+    clientX: 5,
+    clientY: 5
+  })
+  c.controller.handleCanvasClick({
+    target,
+    currentTarget: canvasEl,
+    clientX: 5,
+    clientY: 5,
+    px: gridToPixel(absPort(dir))
+  })
 }
 
 function clickWire(c, index, g, mods = {}) {
@@ -221,7 +243,13 @@ describe('Digital wiring through the canvas controller', () => {
     clickCanvas(c, P(8, 0))
     c.controller.handleContextMenu({ preventDefault() {} })
 
-    c.controller.handleWireMouseDown(0, { clientX: 10, clientY: 10, altKey: false, stopPropagation() {}, px: gridToPixel(P(4, 0)) })
+    c.controller.handleWireMouseDown(0, {
+      clientX: 10,
+      clientY: 10,
+      altKey: false,
+      stopPropagation() {},
+      px: gridToPixel(P(4, 0))
+    })
     c.controller.handleWireClick(0, {
       clientX: 60,
       clientY: 10,
@@ -236,8 +264,20 @@ describe('Digital wiring through the canvas controller', () => {
 
   it('clicking a component body does not start a wire', () => {
     const body = { classList: { contains: () => false } }
-    c.controller.handleCanvasMouseDown({ target: body, currentTarget: canvasEl, button: 0, clientX: 1, clientY: 1 })
-    c.controller.handleCanvasClick({ target: body, currentTarget: canvasEl, clientX: 1, clientY: 1, px: gridToPixel(P(21, 11)) })
+    c.controller.handleCanvasMouseDown({
+      target: body,
+      currentTarget: canvasEl,
+      button: 0,
+      clientX: 1,
+      clientY: 1
+    })
+    c.controller.handleCanvasClick({
+      target: body,
+      currentTarget: canvasEl,
+      clientX: 1,
+      clientY: 1,
+      px: gridToPixel(P(21, 11))
+    })
     expect(c.digitalWiring.isDrawing.value).toBe(false)
   })
 
@@ -257,7 +297,14 @@ describe('Digital wiring through the canvas controller', () => {
   })
 
   it('right mouse button does not start a rubber band', () => {
-    c.controller.handleCanvasMouseDown({ target: canvasEl, currentTarget: canvasEl, button: 2, clientX: 1, clientY: 1, preventDefault() {} })
+    c.controller.handleCanvasMouseDown({
+      target: canvasEl,
+      currentTarget: canvasEl,
+      button: 2,
+      clientX: 1,
+      clientY: 1,
+      preventDefault() {}
+    })
     expect(c.selection.startSelection).not.toHaveBeenCalled()
   })
 

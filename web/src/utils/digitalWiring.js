@@ -59,7 +59,8 @@ export function findWireAt(wires, p) {
 function wiresEndingAt(wires, p) {
   const out = []
   wires.forEach((w, i) => {
-    if (w?.points?.length && (samePoint(firstPoint(w), p) || samePoint(lastPoint(w), p))) out.push(i)
+    if (w?.points?.length && (samePoint(firstPoint(w), p) || samePoint(lastPoint(w), p)))
+      out.push(i)
   })
   return out
 }
@@ -171,7 +172,11 @@ export function commitDigitalWire({ wires, junctions, points, ports, newId }) {
     [end, endEnd]
   ]) {
     if ((cls.kind === 'junction' || cls.kind === 'node') && !hasJunctionAt(p)) {
-      addJunctions.push({ pos: { x: p.x, y: p.y }, sourceWireIndex: cls.index, connectedWireId: newId })
+      addJunctions.push({
+        pos: { x: p.x, y: p.y },
+        sourceWireIndex: cls.index,
+        connectedWireId: newId
+      })
     }
   }
   // ...and where an existing dangling end lies on the new wire's interior (Digital connects a wire
@@ -189,7 +194,8 @@ export function commitDigitalWire({ wires, junctions, points, ports, newId }) {
   const removeIds = [...removeIndices].map(i => wires[i].id)
   const remapJunctions = []
   ;(junctions || []).forEach((j, index) => {
-    if (removeIds.includes(j.connectedWireId)) remapJunctions.push({ index, connectedWireId: newId })
+    if (removeIds.includes(j.connectedWireId))
+      remapJunctions.push({ index, connectedWireId: newId })
   })
 
   return { removeIds, wire, addJunctions, remapJunctions }
