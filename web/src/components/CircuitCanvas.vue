@@ -556,7 +556,8 @@ export default {
         undo: undoKeepingSelection,
         redo: redoKeepingSelection
       },
-      { digitalWiring, isDigitalWiring, isRunning: () => props.isRunning }
+      { digitalWiring, isDigitalWiring, isRunning: () => props.isRunning },
+      { isPlacing: () => placement !== null }
     )
 
     const {

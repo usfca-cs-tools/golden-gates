@@ -18,8 +18,11 @@ export function useCanvasController(
   // Digital-style wiring (optional): { digitalWiring: useDigitalWiring instance,
   // isDigitalWiring: Ref<boolean> }. When the ref is false — or absent — every handler below
   // behaves exactly as Golden Gates wiring always has.
-  wiringOptions = {}
+  wiringOptions = {},
+  // { isPlacing: () => boolean }: true while a component is being dragged in from the sidebar.
+  gestureOptions = {}
 ) {
+  const { isPlacing = () => false } = gestureOptions
   const { getMousePos, snapToGrid, gridSize } = canvasOperations
   const { clearSelection, selectComponent, deleteSelected, checkAndClearJustFinished } = selection
   const { startWireDrawing, completeWire, addWireWaypoint, cancelWireDrawing, drawingWire } =
@@ -785,6 +788,18 @@ export function useCanvasController(
     if (!isInputFocused) {
       const isCtrlOrCmd = event.ctrlKey || event.metaKey
 
+      // A key that changes the circuit while the mouse is still held. A drag or rubber band
+      // remembers wires by index until mouse-up, so an edit under it would make the rest of the
+      // gesture move or select a different wire: finish the gesture first, as a mouse-up would.
+      // A sidebar drag-to-place holds the top undo snapshot until it drops, so edits wait for it.
+      if (editsCircuit(event, isCtrlOrCmd)) {
+        if (isPlacing()) {
+          event.preventDefault()
+          return
+        }
+        if (isDragging() || selection.isSelecting?.value) handleMouseUp()
+      }
+
       // Undo / Redo. Shift+Z is Redo (event.key is 'Z' when Shift is held, so lower-case it);
       // Ctrl/Cmd+Y is the Windows-style Redo.
       if (isCtrlOrCmd && event.key.toLowerCase() === 'z') {
@@ -875,6 +890,20 @@ export function useCanvasController(
         cancelDrag()
       }
     }
+  }
+
+  const EDIT_SHORTCUT_KEYS = new Set(['z', 'y', 'x', 'v', 'd'])
+  const EDIT_KEYS = new Set([
+    'Delete',
+    'Backspace',
+    'ArrowLeft',
+    'ArrowRight',
+    'ArrowUp',
+    'ArrowDown'
+  ])
+  function editsCircuit(event, isCtrlOrCmd) {
+    if (EDIT_KEYS.has(event.key)) return true
+    return isCtrlOrCmd && EDIT_SHORTCUT_KEYS.has(event.key.toLowerCase())
   }
 
   /**
