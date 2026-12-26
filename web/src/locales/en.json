@@ -273,6 +273,9 @@
   "ui": {
     "toggleInspector": "Toggle Inspector",
     "toggleSidebar": "Toggle Sidebar",
+    "digitalWiringLabel": "Digital wiring",
+    "digitalWiringOff": "Wiring: Golden Gates. Click to switch to Digital-style wiring (click to place, right-click or Esc to stop, click a wire end to continue).",
+    "digitalWiringOn": "Wiring: Digital-style. Click to switch back to Golden Gates wiring.",
     "dropFileHere": "Drop .ggc circuit files (or a project folder) here",
     "dropGgcAlert": "Please drop .ggc circuit file(s) or a project folder",
     "dropFolderDesktopOnly": "Dropping a folder is only supported in the desktop app. In the browser, drop the .ggc files directly (select them all to open a whole project).",

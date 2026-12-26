@@ -22,7 +22,10 @@
     }
   },
   "ui": {
-    "toggleSidebar": "Afficher/masquer la barre latérale"
+    "toggleSidebar": "Afficher/masquer la barre latérale",
+    "digitalWiringLabel": "Câblage Digital",
+    "digitalWiringOff": "Câblage : Golden Gates. Cliquer pour passer au câblage style Digital (cliquer pour placer, clic droit ou Échap pour arrêter, cliquer sur l'extrémité d'un fil pour continuer).",
+    "digitalWiringOn": "Câblage : style Digital. Cliquer pour revenir au câblage Golden Gates."
   },
   "sidebar": {
     "noCircuits": "Aucun circuit dans le projet",

@@ -29,6 +29,18 @@
         <i class="pi pi-folder"></i>
         <span class="project-folder-name">{{ projectDisplayName }}</span>
       </div>
+      <!-- Wiring-gesture mode: Golden Gates (default) or Digital-style. Only changes how the
+           mouse draws wires; the circuit itself is unchanged. -->
+      <Button
+        icon="pi pi-share-alt"
+        :label="$t('ui.digitalWiringLabel')"
+        class="p-button-text p-button-sm wiring-mode-toggle"
+        :class="{ 'wiring-mode-active': isDigitalWiring }"
+        :aria-pressed="isDigitalWiring ? 'true' : 'false'"
+        data-testid="wiring-mode-toggle"
+        @click="toggleWiringMode"
+        v-tooltip.left="isDigitalWiring ? $t('ui.digitalWiringOn') : $t('ui.digitalWiringOff')"
+      />
       <Button
         icon="pi pi-sliders-h"
         class="p-button-text p-button-sm toolbar-toggle"
@@ -42,6 +54,7 @@
 <script>
 import CircuitTabsBar from './CircuitTabsBar.vue'
 import { projectFolderName } from '../utils/projectFolder'
+import { useWiringMode } from '../composables/useWiringMode'
 
 export default {
   name: 'AppToolbar',
@@ -63,6 +76,10 @@ export default {
     }
   },
   emits: ['switchToTab', 'closeTab', 'showConfirmation', 'toggleInspector', 'toggleSidebar'],
+  setup() {
+    const { isDigitalWiring, toggleWiringMode } = useWiringMode()
+    return { isDigitalWiring, toggleWiringMode }
+  },
   computed: {
     projectDir() {
       return this.circuitManager.currentProjectDir?.value || ''
@@ -110,6 +127,18 @@ export default {
 
 /* Project folder label (desktop). Matches the All Circuits menu header: brand-colored folder
    icon + name. Long names truncate; the full path is in the hover tooltip. */
+/* Wiring-mode toggle: a quiet text button that takes the brand color while Digital wiring is on */
+.wiring-mode-toggle {
+  margin-right: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.wiring-mode-toggle.wiring-mode-active {
+  color: var(--color-brand-primary) !important;
+  background: var(--color-component-hover-fill, rgba(0, 0, 0, 0.04)) !important;
+  font-weight: 650;
+}
+
 .project-folder {
   display: flex;
   align-items: center;
