@@ -195,6 +195,46 @@ export function useSelectionController(
     selectedWires.value.clear()
   }
 
+  // Index of every wire whose id is unique in the list. A wire with no id, or one sharing its id,
+  // can't be told apart from another after the list is replaced, so it isn't in the map.
+  function uniqueWireIndexById() {
+    const indexById = new Map()
+    const repeated = new Set()
+    wires.value.forEach((wire, index) => {
+      const id = wire?.id
+      if (id == null) return
+      if (indexById.has(id)) repeated.add(id)
+      else indexById.set(id, index)
+    })
+    repeated.forEach(id => indexById.delete(id))
+    return indexById
+  }
+
+  /**
+   * Run `replaceCircuit` (undo, redo: anything that swaps the wire list wholesale) and carry the
+   * selection across by identity. Wires are selected by index, so without this a selected index
+   * would name whichever wire now sits there, and Delete would remove it. Wires and components
+   * that no longer exist, or whose wire id is missing or not unique, drop out of the selection.
+   */
+  function preservingSelection(replaceCircuit) {
+    const indexBefore = uniqueWireIndexById()
+    const wireIds = []
+    for (const [id, index] of indexBefore) {
+      if (selectedWires.value.has(index)) wireIds.push(id)
+    }
+    const componentIds = [...selectedComponents.value]
+
+    const result = replaceCircuit()
+
+    const indexAfter = uniqueWireIndexById()
+    const liveComponentIds = new Set(components.value.map(component => component.id))
+    selectedWires.value = new Set(
+      wireIds.filter(id => indexAfter.has(id)).map(id => indexAfter.get(id))
+    )
+    selectedComponents.value = new Set(componentIds.filter(id => liveComponentIds.has(id)))
+    return result
+  }
+
   // Delete selected items
   function deleteSelected() {
     // Delete selected components via callback
@@ -252,6 +292,7 @@ export function useSelectionController(
     selectComponent,
     selectWire,
     clearSelection,
+    preservingSelection,
     deleteSelected,
     checkAndClearJustFinished
   }

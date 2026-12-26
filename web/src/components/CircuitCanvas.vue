@@ -505,6 +505,11 @@ export default {
     const { dragging, startDrag, startWireDrag, updateDrag, endDrag, nudgeSelection, isDragging } =
       dragAndDrop
 
+    // Undo/redo replace the wire list wholesale; wires are selected by index, so carry the
+    // selection across by id, or Delete right after an undo could remove a different wire.
+    const undoKeepingSelection = () => selection.preservingSelection(() => undoHistory.undo())
+    const redoKeepingSelection = () => selection.preservingSelection(() => undoHistory.redo())
+
     // Digital-style wiring (toolbar toggle). Each click is one undo step: snapshot, then
     // merge/append the wire(s) and junctions in the active circuit's model in one go.
     const { isDigitalWiring } = useWiringMode()
@@ -548,8 +553,8 @@ export default {
       dragAndDrop,
       {
         pushSnapshot: () => undoHistory.pushSnapshot(),
-        undo: () => undoHistory.undo(),
-        redo: () => undoHistory.redo()
+        undo: undoKeepingSelection,
+        redo: redoKeepingSelection
       },
       { digitalWiring, isDigitalWiring, isRunning: () => props.isRunning }
     )
@@ -1170,8 +1175,8 @@ export default {
       navigateToCircuit,
 
       // Undo / redo
-      undo: () => undoHistory.undo(),
-      redo: () => undoHistory.redo(),
+      undo: undoKeepingSelection,
+      redo: redoKeepingSelection,
       resetUndoHistory: () => undoHistory.clear()
     }
   }
