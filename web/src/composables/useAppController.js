@@ -1,6 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useFileService, stripWireRuntime } from './useFileService'
+import { feederMates, inputPortKeys } from '../utils/wireNets'
 import { usePythonEngine } from './usePythonEngine'
 import { componentRegistry } from '../utils/componentRegistry'
 
@@ -635,13 +636,47 @@ export function useAppController(circuitManager) {
     // Update wire state directly. value/bits (added for the bus-value hover tooltip,
     // issue #133) let Wire.vue show what a multi-bit bus is carrying; they mirror how an
     // Output stores props.value.
-    activeCircuit.wires.splice(wireIndex, 1, {
-      ...activeCircuit.wires[wireIndex],
+    const stepState = {
       stepActive: jsStepData.active,
       stepStyle: jsStepData.style || 'processing',
       value: jsStepData.value,
       bits: jsStepData.bits
-    })
+    }
+    activeCircuit.wires.splice(wireIndex, 1, { ...activeCircuit.wires[wireIndex], ...stepState })
+
+    // A Digital-style feeder leg (joined to this net only through a free end or junction, never
+    // touching an input) gets no event of its own; it carries the same value, so mirror it.
+    for (const i of feederMatesCached(activeCircuit, wireId)) {
+      activeCircuit.wires.splice(i, 1, { ...activeCircuit.wires[i], ...stepState })
+    }
+  }
+
+  // feederMates is a full net grouping; step events arrive many times per second while the wiring
+  // doesn't change, so cache per wiring layout.
+  let feederCache = { key: null, byWire: new Map() }
+  function feederMatesCached(circuit, wireId) {
+    const ends = w => {
+      const p = w.points || []
+      return p.length ? `${p[0].x},${p[0].y},${p[p.length - 1].x},${p[p.length - 1].y}` : ''
+    }
+    const key =
+      circuit.wires.map(w => `${w.id}:${ends(w)}:${w.points?.length ?? 0}`).join('|') +
+      `#${(circuit.wireJunctions || []).length}#` +
+      (circuit.components || []).map(c => `${c.id}@${c.x},${c.y}`).join('|')
+    if (feederCache.key !== key) {
+      feederCache = {
+        key,
+        byWire: new Map(),
+        inputs: inputPortKeys(circuit.components, circuitManager)
+      }
+    }
+    if (!feederCache.byWire.has(wireId)) {
+      feederCache.byWire.set(
+        wireId,
+        feederMates(circuit.wires, circuit.wireJunctions, feederCache.inputs, wireId)
+      )
+    }
+    return feederCache.byWire.get(wireId)
   }
 
   /**
