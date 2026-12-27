@@ -224,7 +224,7 @@ import { useUndoHistory } from '../composables/useUndoHistory'
 import { useDigitalWiring } from '../composables/useDigitalWiring'
 import { useWiringMode } from '../composables/useWiringMode'
 import { applyWireEdit } from '../utils/digitalWiring'
-import { createEditCoalescer } from '../utils/componentEdit'
+import { createEditCoalescer, keepingInputValues } from '../utils/componentEdit'
 
 export default {
   name: 'CircuitCanvas',
@@ -517,8 +517,14 @@ export default {
 
     // Undo/redo replace the wire list wholesale; wires are selected by index, so carry the
     // selection across by id, or Delete right after an undo could remove a different wire.
-    const undoKeepingSelection = () => selection.preservingSelection(() => undoHistory.undo())
-    const redoKeepingSelection = () => selection.preservingSelection(() => undoHistory.redo())
+    // Undo/redo keep the selection on the same items and, while the circuit runs, the values the
+    // user is driving its Inputs with (see keepingInputValues).
+    const restoring = step => () =>
+      selection.preservingSelection(() =>
+        props.isRunning ? keepingInputValues(() => components.value, step) : step()
+      )
+    const undoKeepingSelection = restoring(() => undoHistory.undo())
+    const redoKeepingSelection = restoring(() => undoHistory.redo())
 
     // Digital-style wiring (toolbar toggle). Each click is one undo step: snapshot, then
     // merge/append the wire(s) and junctions in the active circuit's model in one go.

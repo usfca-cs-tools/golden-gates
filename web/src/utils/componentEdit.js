@@ -60,3 +60,28 @@ export function createEditCoalescer() {
 
   return { keyFor, end }
 }
+
+/**
+ * Run `restore` (an undo or redo that replaces the circuit's components) and then put each Input
+ * still present back to the value it had before. While the circuit runs, an Input's value is what
+ * the user is driving the simulation with and what the engine holds: toggling it is not an undo
+ * step (see RUNTIME_ONLY_FIELDS), so undoing a real edit must not silently rewind it either — the
+ * canvas would show one value while the engine simulates another.
+ */
+export function keepingInputValues(getComponents, restore) {
+  const before = getComponents()
+  const values = new Map()
+  for (const c of before) {
+    if (c.type === 'input') values.set(c.id, { value: c.props?.value, base: c.props?.base })
+  }
+  restore()
+  const components = getComponents()
+  // An undo that switched to another circuit's tab: its inputs aren't the ones being driven.
+  if (components !== before) return
+  components.forEach((c, i) => {
+    const kept = values.get(c.id)
+    if (c.type !== 'input' || !kept) return
+    if (c.props?.value === kept.value && c.props?.base === kept.base) return
+    components.splice(i, 1, { ...c, props: { ...c.props, value: kept.value, base: kept.base } })
+  })
+}

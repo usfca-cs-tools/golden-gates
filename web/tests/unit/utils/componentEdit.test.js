@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { changedFields, createEditCoalescer } from '@/utils/componentEdit'
+import { changedFields, createEditCoalescer, keepingInputValues } from '@/utils/componentEdit'
 
 // Decides whether an inspector edit is an undo step, and which earlier edit it folds into: the
 // inspector emits an update per keystroke, and typing "G1" into a label should undo as one step.
@@ -96,5 +96,31 @@ describe('createEditCoalescer', () => {
       c.keyFor(bits(3, [1]), bits(3, [1, 0, 0, 0, 0, 0, 0, 0]), { undoable: false })
     ).toBeNull()
     expect(c.keyFor(bits(3, [1]), bits(4, [1]))).toBe(first)
+  })
+})
+
+describe('keepingInputValues', () => {
+  it('keeps the running value of an Input the restore would rewind', () => {
+    const list = [{ id: 'i', type: 'input', props: { value: 1, base: 10, label: 'A' } }]
+    keepingInputValues(
+      () => list,
+      () => list.splice(0, 1, { id: 'i', type: 'input', props: { value: 0, base: 10, label: 'B' } })
+    )
+    expect(list[0].props).toEqual({ value: 1, base: 10, label: 'B' })
+  })
+
+  it('leaves non-inputs and inputs the restore brings back alone', () => {
+    const list = [{ id: 'k', type: 'constant', props: { value: 3 } }]
+    keepingInputValues(
+      () => list,
+      () =>
+        list.splice(
+          0,
+          1,
+          { id: 'k', type: 'constant', props: { value: 5 } },
+          { id: 'new', type: 'input', props: { value: 1 } }
+        )
+    )
+    expect(list.map(c => c.props.value)).toEqual([5, 1])
   })
 })
