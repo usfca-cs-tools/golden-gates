@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { ref } from 'vue'
+import { useCircuitModel } from '@/composables/useCircuitModel'
+import { useAppController } from '@/composables/useAppController'
 
 // Opening a project replaces every circuit. Circuit ids come from file names, so the snapshots
 // left from the previous project can carry the same tab ids as the new one ("main") and would pass
@@ -32,8 +34,6 @@ vi.mock('@/composables/usePythonEngine', () => ({
 
 describe('desktop Open Project', () => {
   it('drops the undo history of the work it replaced', async () => {
-    const { useCircuitModel } = await import('@/composables/useCircuitModel')
-    const { useAppController } = await import('@/composables/useAppController')
     const circuitManager = useCircuitModel()
     const controller = useAppController(circuitManager)
     openProjectDir.mockResolvedValue({ dirPath: '/p', topLevelFilename: 'main.ggc', allFiles: [] })
