@@ -128,4 +128,112 @@ describe('settleJunctionsAfterMove', () => {
     })
     expect(j2).toEqual([])
   })
+
+  it('drops the dot a host wire moved away from, though the tapping wire stayed put', () => {
+    const wires = [
+      wire('host', [
+        [0, 5],
+        [10, 5]
+      ]),
+      wire('tap', [
+        [4, 0],
+        [4, 3]
+      ])
+    ]
+    const junctions = [{ pos: { x: 4, y: 3 }, sourceWireIndex: 0, connectedWireId: 'tap' }]
+    settleJunctionsAfterMove({
+      wires,
+      junctions,
+      movedWireIds: ['host'],
+      previousPaths: [
+        [
+          { x: 0, y: 3 },
+          { x: 10, y: 3 }
+        ]
+      ],
+      ports: noPorts
+    })
+    expect(junctions).toEqual([])
+  })
+
+  it('keeps one record where a move stacked two dots on the same spot', () => {
+    const wires = [
+      wire('trunk', [
+        [0, 0],
+        [10, 0]
+      ]),
+      wire('a', [
+        [4, 0],
+        [4, 6]
+      ]),
+      wire('b', [
+        [4, 0],
+        [4, -6]
+      ])
+    ]
+    const junctions = [
+      { pos: { x: 4, y: 0 }, sourceWireIndex: 0, connectedWireId: 'a' },
+      { pos: { x: 4, y: 0 }, sourceWireIndex: 0, connectedWireId: 'b' }
+    ]
+    settleJunctionsAfterMove({ wires, junctions, movedWireIds: ['b'], ports: noPorts })
+    expect(junctions).toHaveLength(1)
+  })
+
+  it('keeps one of two identical records a move left at the same spot', () => {
+    const wires = [
+      wire('trunk', [
+        [0, 0],
+        [10, 0]
+      ]),
+      wire('leg', [
+        [4, 0],
+        [4, 6]
+      ])
+    ]
+    const j = () => ({ pos: { x: 4, y: 0 }, sourceWireIndex: 0, connectedWireId: 'leg' })
+    const junctions = [j(), j()]
+    settleJunctionsAfterMove({ wires, junctions, movedWireIds: ['leg'], ports: noPorts })
+    expect(junctions).toHaveLength(1)
+  })
+
+  it('with connectEnds, adds no dot where a moved end meets one other free end', () => {
+    const wires = [
+      wire('h', [
+        [20, 10],
+        [30, 10]
+      ]),
+      wire('v', [
+        [30, 20],
+        [30, 10]
+      ])
+    ]
+    const junctions = []
+    settleJunctionsAfterMove({
+      wires,
+      junctions,
+      movedWireIds: ['v'],
+      ports: noPorts,
+      connectEnds: true
+    })
+    expect(junctions).toEqual([])
+  })
+
+  it('keeps the working record when the one before it at the same spot is stale', () => {
+    const wires = [
+      wire('trunk', [
+        [0, 0],
+        [10, 0]
+      ]),
+      wire('b', [
+        [4, 0],
+        [4, -6]
+      ])
+    ]
+    const junctions = [
+      { pos: { x: 4, y: 0 }, sourceWireIndex: 0, connectedWireId: 'gone' },
+      { pos: { x: 4, y: 0 }, sourceWireIndex: 0, connectedWireId: 'b' }
+    ]
+    settleJunctionsAfterMove({ wires, junctions, movedWireIds: ['b'], ports: noPorts })
+    expect(junctions.map(j => j.connectedWireId)).toEqual(['b'])
+  })
 })

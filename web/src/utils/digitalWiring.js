@@ -376,23 +376,39 @@ export function applyWireEdit(wires, junctions, edit) {
  * @param {Array} args.wires
  * @param {Array} args.junctions
  * @param {Iterable<string>} args.movedWireIds  wires whose geometry the move changed
+ * @param {Array<Array<{x,y}>>} [args.previousPaths]  those wires' points before the move
  * @param {Map<string, string>} args.ports  from buildPortIndex
  * @param {boolean} [args.connectEnds]
  */
-export function settleJunctionsAfterMove({ wires, junctions, movedWireIds, ports, connectEnds }) {
+export function settleJunctionsAfterMove({
+  wires,
+  junctions,
+  movedWireIds,
+  previousPaths = [],
+  ports,
+  connectEnds
+}) {
   const moved = new Set(movedWireIds)
   const live = wires.filter(w => w?.points?.length)
-  const onMovedWire = p => live.some(w => moved.has(w.id) && pointOnPolyline(w.points, p))
+  // On a moved wire now, or on where one was: a host that moved away leaves its dot behind.
+  const onMovedWire = p =>
+    live.some(w => moved.has(w.id) && pointOnPolyline(w.points, p)) ||
+    previousPaths.some(path => path?.length && pointOnPolyline(path, p))
   const touched = (wireId, p) => moved.has(wireId) || onMovedWire(p)
   const coveringCount = p => live.filter(w => pointOnPolyline(w.points, p)).length
 
+  // A junction joins something only where its tapping wire passes and another wire meets it.
+  const joins = j => {
+    const tap = live.find(w => w.id === j.connectedWireId)
+    return !!tap && pointOnPolyline(tap.points, j.pos) && coveringCount(j.pos) >= 2
+  }
   for (let i = junctions.length - 1; i >= 0; i--) {
     const j = junctions[i]
     if (!touched(j.connectedWireId, j.pos)) continue
-    const tap = live.find(w => w.id === j.connectedWireId)
-    if (!tap || !pointOnPolyline(tap.points, j.pos) || coveringCount(j.pos) < 2) {
-      junctions.splice(i, 1)
-    }
+    // A move can also carry a dot onto another. ggl.view joins every wire through a junction's
+    // point, so one working record there is enough.
+    const duplicate = junctions.some((o, k) => k < i && samePoint(o.pos, j.pos) && joins(o))
+    if (duplicate || !joins(j)) junctions.splice(i, 1)
   }
 
   if (connectEnds) {
@@ -400,10 +416,16 @@ export function settleJunctionsAfterMove({ wires, junctions, movedWireIds, ports
       for (const end of [firstPoint(w), lastPoint(w)]) {
         if (!touched(w.id, end) || ports.has(posKey(end))) continue
         if (junctions.some(j => samePoint(j.pos, end))) continue
-        const host = wires.findIndex(
-          o => o !== w && o?.points?.length && pointOnPolyline(o.points, end)
-        )
+        const others = wires.filter(o => o !== w && o?.points?.length)
+        const host = wires.findIndex(o => others.includes(o) && pointOnPolyline(o.points, end))
         if (host === -1) continue
+        // Meeting just one other wire's free end is a plain corner: the engine joins wires that
+        // share an endpoint, and Digital draws no dot there. Only a tap needs a junction.
+        const endsHere = others.filter(
+          o => samePoint(firstPoint(o), end) || samePoint(lastPoint(o), end)
+        )
+        const midWire = others.some(o => pointOnPolyline(o.points, end) && !endsHere.includes(o))
+        if (!midWire && endsHere.length < 2) continue
         junctions.push({
           pos: { x: end.x, y: end.y },
           sourceWireIndex: host,

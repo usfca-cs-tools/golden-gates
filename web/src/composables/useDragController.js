@@ -55,29 +55,26 @@ export function useDragController(
   // Dragging state
   const dragging = ref(null)
 
-  // Ids of the wires a move reshaped or translated, from their indices (taken before the move).
-  function idsOfWires(indices) {
-    return indices.map(i => wires.value[i]?.id).filter(Boolean)
-  }
-
   // After a move has landed, junction dots must match the wires again (see
   // settleJunctionsAfterMove): drop dots left floating, and in Digital wiring connect moved ends.
-  function settleJunctions(movedWireIds) {
-    if (!wireJunctions?.value || movedWireIds.length === 0) return
+  // `moved` lists each wire the move changed as { index, initialPoints } (taken before the move).
+  function settleJunctions(moved) {
+    if (!wireJunctions?.value || moved.length === 0) return
     settleJunctionsAfterMove({
       wires: wires.value,
       junctions: wireJunctions.value,
-      movedWireIds,
+      movedWireIds: moved.map(m => wires.value[m.index]?.id).filter(Boolean),
+      previousPaths: moved.map(m => m.initialPoints),
       ports: buildPortIndex(components.value, circuitManager),
       connectEnds: connectEnds()
     })
   }
 
   // Every wire a connected move changes: the classified wires plus branches carried with a tap.
-  function movedWireIdsOf(context) {
-    const indices = context.wires.map(r => r.index)
-    for (const sj of context.stretchJunctions || []) if (sj.branch) indices.push(sj.branch.index)
-    return idsOfWires(indices)
+  function movedWiresOf(context) {
+    const moved = [...context.wires]
+    for (const sj of context.stretchJunctions || []) if (sj.branch) moved.push(sj.branch)
+    return moved
   }
 
   // ---------------------------------------------------------------------------
@@ -257,25 +254,42 @@ export function useDragController(
     if (!wireJunctions || !wireJunctions.value) return result
     const movingIndices = new Set(records.map(r => r.index))
     const rigid = records.filter(r => r.moveType === 'rigid')
-    const stretch = records.filter(r => r.moveType !== 'rigid')
-    const hostsFor = junction => rec => {
-      const wire = wires.value[rec.index]
+    const onHost = (junction, host) => {
+      const wire = wires.value[host.index]
       return (
         wire &&
-        (wire.id === junction.connectedWireId || pointOnPolyline(rec.initialPoints, junction.pos))
+        (wire.id === junction.connectedWireId || pointOnPolyline(host.initialPoints, junction.pos))
       )
     }
+    const carried = new Set()
+    // Hosts are visited breadth-first: the stretching wires first, then each branch they reshape,
+    // whose own taps must follow it in turn (a branch tapped off a branch). Entries are applied in
+    // this order, so a branch is reshaped before the junctions on it are relocated.
+    const hosts = records
+      .filter(r => r.moveType !== 'rigid')
+      .map(r => ({ index: r.index, initialPoints: r.initialPoints }))
     wireJunctions.value.forEach((junction, jIndex) => {
-      if (rigid.some(hostsFor(junction))) return // already carried by the rigid path
-      const host = stretch.find(hostsFor(junction))
-      if (!host) return
-      result.push({
-        index: jIndex,
-        initialPos: { x: junction.pos.x, y: junction.pos.y },
-        hostWireIndex: host.index,
-        branch: findTapBranch(junction, host.index, movingIndices)
-      })
+      if (rigid.some(r => onHost(junction, r))) carried.add(jIndex) // carried by the rigid path
     })
+    for (let h = 0; h < hosts.length; h++) {
+      const host = hosts[h]
+      wireJunctions.value.forEach((junction, jIndex) => {
+        if (carried.has(jIndex) || !onHost(junction, host)) return
+        carried.add(jIndex)
+        const branch = findTapBranch(junction, host.index, movingIndices)
+        result.push({
+          index: jIndex,
+          initialPos: { x: junction.pos.x, y: junction.pos.y },
+          hostWireIndex: host.index,
+          hostInitialPoints: host.initialPoints,
+          branch
+        })
+        if (branch) {
+          movingIndices.add(branch.index)
+          hosts.push({ index: branch.index, initialPoints: branch.initialPoints })
+        }
+      })
+    }
     return result
   }
 
@@ -358,17 +372,11 @@ export function useDragController(
       for (const sj of context.stretchJunctions || []) {
         const junction = wireJunctions.value[sj.index]
         const host = wires.value[sj.hostWireIndex]
-        const hostRec = context.wires.find(r => r.index === sj.hostWireIndex)
-        if (!junction || !host || !hostRec) continue
-        const newPos = relocateJunctionOnStretch(
-          hostRec.initialPoints,
-          host.points,
-          sj.initialPos,
-          {
-            x: dx,
-            y: dy
-          }
-        )
+        if (!junction || !host) continue
+        const newPos = relocateJunctionOnStretch(sj.hostInitialPoints, host.points, sj.initialPos, {
+          x: dx,
+          y: dy
+        })
         junction.pos.x = newPos.x
         junction.pos.y = newPos.y
         if (sj.branch) {
@@ -440,7 +448,7 @@ export function useDragController(
     if (context.components.length === 0 && context.wires.length === 0) return false
     applyConnectedMove(context, delta, {})
     finalizeMove(context, { snap: false })
-    settleJunctions(movedWireIdsOf(context))
+    settleJunctions(movedWiresOf(context))
     return true
   }
 
@@ -643,12 +651,12 @@ export function useDragController(
           const deltaY = snapped.y / GRID_SIZE - dragging.value.wires[0].initialPoints[0].y
           applyRigidLists(deltaX, deltaY)
         }
-        const indices = dragging.value.wires.map(w => w.index)
-        for (const j of dragging.value.junctions) if (j.branch) indices.push(j.branch.index)
-        settleJunctions(idsOfWires(indices))
+        const moved = [...dragging.value.wires]
+        for (const j of dragging.value.junctions) if (j.branch) moved.push(j.branch)
+        settleJunctions(moved)
       } else {
         finalizeMove(dragging.value.context, { snap: true })
-        settleJunctions(movedWireIdsOf(dragging.value.context))
+        settleJunctions(movedWiresOf(dragging.value.context))
       }
     }
 
