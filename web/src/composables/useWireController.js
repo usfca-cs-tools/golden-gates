@@ -101,16 +101,21 @@ export function useWireController(components, gridSize, callbacks = {}, circuitM
     // otherwise same-type clash, orient the tunnel to match rather than silently dropping
     // the wire. Its port sits at the same coordinate in both directions (see
     // componentRegistry tunnel getConnections), so re-orienting never moves the endpoint.
+    // The flip is applied only once the wire is added: addWire takes the undo snapshot, which
+    // must still hold the tunnel's old direction so undoing the wire turns the tunnel back too.
+    let tunnelFlip = null
+    let endProps = component.props
     if (startConnection.value.portType === portType) {
       const startComponent = components.value.find(
         c => c.id === startConnection.value.componentId
       )
       if (component.type === 'tunnel') {
         portType = portType === 'output' ? 'input' : 'output'
-        component.props = { ...component.props, direction: portType }
+        endProps = { ...component.props, direction: portType }
+        tunnelFlip = { component, direction: portType }
       } else if (startComponent?.type === 'tunnel') {
         const newDirection = startConnection.value.portType === 'output' ? 'input' : 'output'
-        startComponent.props = { ...startComponent.props, direction: newDirection }
+        tunnelFlip = { component: startComponent, direction: newDirection }
         startConnection.value.portType = newDirection
       } else {
         // Two like-typed, non-tunnel ports genuinely can't connect.
@@ -126,7 +131,7 @@ export function useWireController(components, gridSize, callbacks = {}, circuitM
     let connections
     if (config.getConnections) {
       // Use dynamic connections if available
-      const dynamicConnections = config.getConnections(component.props, circuitManager)
+      const dynamicConnections = config.getConnections(endProps, circuitManager)
       connections = portType === 'output' ? dynamicConnections.outputs : dynamicConnections.inputs
     } else {
       // Use static connections
@@ -195,6 +200,9 @@ export function useWireController(components, gridSize, callbacks = {}, circuitM
     }
 
     addWire(wire)
+    if (tunnelFlip) {
+      tunnelFlip.component.props = { ...tunnelFlip.component.props, direction: tunnelFlip.direction }
+    }
 
     // If this was a junction connection, add the junction point
     if (startConnection.value.isJunction) {
