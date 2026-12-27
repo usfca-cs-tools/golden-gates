@@ -1,4 +1,4 @@
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useComponentController } from './useComponentController'
 import { useClipboard } from './useClipboard'
 import { GRID_SIZE, gridToPixel, pixelToGrid } from '../utils/constants'
@@ -56,6 +56,14 @@ export function useCanvasController(
   const { digitalWiring = null, isDigitalWiring = null, isRunning = () => false } = wiringOptions
   const digitalMode = () => !!(digitalWiring && isDigitalWiring?.value)
   const digitalDrawing = () => digitalMode() && digitalWiring.isDrawing.value
+  // The ring that marks the pin a wire would end on belongs to the wire being drawn: drop it the
+  // moment drawing ends (finished on a pin, Esc, undo), not on the next mouse move.
+  watch(
+    () => drawingWire.value || digitalDrawing(),
+    drawing => {
+      if (!drawing) connectionPreview.value = null
+    }
+  )
 
   // Digital tells a click from a drag by how far the pointer travelled since the button went down;
   // a click that ends a rubber-band or a wire drag must not start or extend a wire.
@@ -755,6 +763,12 @@ export function useCanvasController(
     }
   }
 
+  // Stop drawing a wire, in either wiring mode, keeping what is already committed.
+  function endWireDrawing() {
+    if (digitalDrawing()) digitalWiring.stop()
+    if (drawingWire.value) cancelWireDrawing()
+  }
+
   /**
    * Handle key down events
    */
@@ -776,13 +790,19 @@ export function useCanvasController(
 
     // Check if an input field is focused
     const activeElement = document.activeElement
-    const isInputFocused =
+    const isTextEntry =
       activeElement &&
       (activeElement.tagName === 'INPUT' ||
         activeElement.tagName === 'TEXTAREA' ||
         activeElement.contentEditable === 'true' ||
-        activeElement.classList.contains('p-inputtext') ||
         activeElement.classList.contains('p-inputnumber-input'))
+    // A PrimeVue dropdown keeps focus on a styled span (p-inputtext) after a choice. Its keys (the
+    // arrows pick an option) belong to it, but it has no text to undo, so Ctrl+Z / Ctrl+Y still
+    // undo and redo the circuit rather than doing nothing until the canvas is clicked.
+    const isUndoRedo =
+      (event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key?.toLowerCase())
+    const isWidgetFocused = !!activeElement?.classList?.contains('p-inputtext')
+    const isInputFocused = isTextEntry || (isWidgetFocused && !isUndoRedo)
 
     // Only handle keyboard shortcuts if not typing in an input
     if (!isInputFocused) {
@@ -804,15 +824,15 @@ export function useCanvasController(
       // Ctrl/Cmd+Y is the Windows-style Redo.
       if (isCtrlOrCmd && event.key.toLowerCase() === 'z') {
         event.preventDefault()
-        // The anchor may sit on a leg the undo removes; end the Digital drawing first.
-        if (digitalDrawing()) digitalWiring.stop()
+        // The anchor may sit on a leg or pin the undo removes; end any wire being drawn first.
+        endWireDrawing()
         if (event.shiftKey) undoCallbacks.redo?.()
         else undoCallbacks.undo?.()
         return
       }
       if (isCtrlOrCmd && event.key.toLowerCase() === 'y') {
         event.preventDefault()
-        if (digitalDrawing()) digitalWiring.stop()
+        endWireDrawing()
         undoCallbacks.redo?.()
         return
       }

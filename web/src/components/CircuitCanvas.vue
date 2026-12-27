@@ -510,7 +510,9 @@ export default {
       selection.selectedWires,
       snapToGrid,
       wireJunctions,
-      props.circuitManager // needed so schematic-component (subcircuit) ports resolve for connected drag
+      props.circuitManager, // needed so schematic-component (subcircuit) ports resolve for connected drag
+      // Digital wiring connects a wire end moved onto another wire, as Digital does.
+      { connectEnds: () => isDigitalWiring.value }
     )
     const { dragging, startDrag, startWireDrag, updateDrag, endDrag, nudgeSelection, isDragging } =
       dragAndDrop
@@ -556,7 +558,9 @@ export default {
     watch(
       () => props.circuitManager.activeTabId.value,
       () => {
+        // A wire being drawn holds its start pin's coordinates on the tab it began on.
         if (digitalWiring.isDrawing.value) digitalWiring.stop()
+        if (drawingWire.value) cancelWireDrawing()
       }
     )
 
@@ -805,8 +809,18 @@ export default {
       window.addEventListener('keydown', handleGlobalKeyDown)
       window.addEventListener('keyup', handleGlobalKeyUp)
       window.addEventListener('blur', handleWindowBlur)
+      // The canvas only hears a mouse-up over itself. Released anywhere else (the sidebar, the
+      // tab bar, outside the window), a drag or rubber band would stay open and keep following the
+      // pointer with no button held; end it wherever the button comes up, as Digital does.
+      const handleGlobalMouseUp = () => {
+        if (!isManipulating()) return
+        handleMouseUp()
+        stopAutoScroll()
+      }
+      window.addEventListener('mouseup', handleGlobalMouseUp)
 
       onUnmounted(() => {
+        window.removeEventListener('mouseup', handleGlobalMouseUp)
         window.removeEventListener('keydown', handleGlobalKeyDown)
         window.removeEventListener('keyup', handleGlobalKeyUp)
         window.removeEventListener('blur', handleWindowBlur)

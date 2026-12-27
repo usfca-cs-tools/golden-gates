@@ -184,3 +184,45 @@ describe('keyboard edits during a mouse gesture', () => {
     expect(shapes()).toEqual(before)
   })
 })
+
+// A PrimeVue dropdown (the inspector's Rotation, say) keeps focus on a span.p-inputtext after a
+// choice. That is not a text field, so Ctrl+Z must still undo, not be swallowed until the user
+// clicks the canvas. Arrow keys stay with the dropdown: they change its value there.
+describe('keys while an inspector dropdown has focus', () => {
+  function focusDropdown() {
+    const span = document.createElement('span')
+    span.className = 'p-select-label p-inputtext'
+    span.tabIndex = 0
+    document.body.appendChild(span)
+    span.focus()
+    return () => span.remove()
+  }
+
+  it('Ctrl+Z undoes', () => {
+    const { controller, undo } = harness([wire('A', 5)])
+    const unfocus = focusDropdown()
+    controller.handleKeyDown(key('z', { ctrlKey: true }))
+    unfocus()
+    expect(undo).toHaveBeenCalledTimes(1)
+  })
+
+  it('arrow keys do not nudge the selection', () => {
+    const { controller, selection, shapes } = harness([wire('A', 5)])
+    const before = shapes()
+    selection.selectWire(0)
+    const unfocus = focusDropdown()
+    controller.handleKeyDown(key('ArrowDown'))
+    unfocus()
+    expect(shapes()).toEqual(before)
+  })
+
+  it('Ctrl+Z inside a text field is left to the field', () => {
+    const { controller, undo } = harness([wire('A', 5)])
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    input.focus()
+    controller.handleKeyDown(key('z', { ctrlKey: true }))
+    input.remove()
+    expect(undo).not.toHaveBeenCalled()
+  })
+})
