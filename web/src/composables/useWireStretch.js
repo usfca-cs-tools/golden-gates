@@ -4,9 +4,10 @@ import { cleanPolyline, recomputeJunctionSources } from '../utils/digitalWiring'
 import { planStretch, shiftSegment } from '../utils/wireStretch'
 
 /**
- * Controller for dragging a Legacy-wiring selection: the caught wire pieces (and any selected
- * components and whole wires) move with the mouse, and the wires running out of the selection
- * stretch to follow, staying on their pins and never folding back (see utils/wireStretch.js).
+ * Controller for dragging a selection (in either wiring mode): the caught wire pieces (and any
+ * selected components and whole wires) move with the mouse, and the wires running out of the
+ * selection stretch to follow, staying on their pins and never folding back (see
+ * utils/wireStretch.js).
  *
  * @param {Object} deps
  * @param {() => Object|null} deps.getCircuit  active circuit ({components, wires, wireJunctions})

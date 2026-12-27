@@ -1,5 +1,5 @@
-// Stretch-moving part of the wiring (Legacy wiring): drag what a selection rectangle caught, and
-// the wires running out of the selection stretch to follow, staying connected.
+// Stretch-moving part of the wiring (either wiring mode): drag what a selection rectangle caught,
+// and the wires running out of the selection stretch to follow, staying connected.
 //
 // Every point the rectangle enclosed moves with the mouse; a wire piece the rectangle only
 // crossed moves bodily (both its ends). Selected components move too, with their pins. A pin of a

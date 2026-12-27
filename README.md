@@ -40,6 +40,15 @@ Golden Gates is a schematic circuit design tool intended to support CS 315 - Com
 1. Circuit components must be connected with wires between the output port(s) of one component and the input port(s) of other components.
 1. You can create a junction (a wire whose source is another wire) by using the Option (on MacOS) or Alt (on Windows) key. Hold down that key and click on a wire to form a junction and start drawing the new wire.
 
+### Editing parts of wires
+
+You don't have to delete and redraw a whole wire to try a different connection. This works the same with or without Legacy wiring (below).
+
+1. Drag a box over part of a wire: the pieces of wire the box touches are highlighted (a wire is selected whole only when all of it is inside the box). Press `Delete` to remove just those pieces; the rest of the wire stays.
+1. Drag a highlighted piece (or use the arrow keys) to move it: the wires on either side stretch to follow, staying on their pins and keeping their connections, and stop one grid step short of the pin or corner they run to. Press `Esc` while dragging to put it back.
+1. To connect what is left of a wire, Option-click (MacOS) or Alt-click (Windows) its loose end and then click a pin, or start at a pin and Option/Alt-click the loose end. The two become one wire again. Option/Alt-clicking two loose ends one after the other joins them.
+1. Option/Alt-clicking the middle of a wire works from an output pin too, and from a wire with no source yet: the new wire taps it with a junction dot.
+
 ### Legacy wiring
 
 If you learned on [Digital](https://github.com/hneemann/Digital), turn on **Legacy wiring** in the toolbar (top right); it works the way Digital does. It only changes how the mouse draws wires; circuits, files, and simulation are exactly the same. The setting is remembered on this computer.

@@ -89,7 +89,7 @@
             @value-hover-end="hideWireValueTooltip"
           />
 
-          <!-- Wire pieces a Digital-style selection rectangle caught (Delete removes just these) -->
+          <!-- Wire pieces a selection rectangle caught (Delete removes them, a drag moves them) -->
           <g class="wire-piece-selection">
             <Wire
               v-for="(piece, i) in selectedWireSegments"
@@ -457,7 +457,10 @@ export default {
             circuit.wireJunctions.splice(index, 1)
             props.circuitManager.markCircuitAsModified(props.circuitManager.activeTabId.value)
           }
-        }
+        },
+        // A wire joined to partly deleted wires (or drawn from a wire's loose end) is stored the
+        // way Legacy wiring stores its legs: merged into the wires it continues.
+        applyEdit: edit => applyWireEdits([edit])
       },
       props.circuitManager
     )
@@ -494,8 +497,8 @@ export default {
           props.circuitManager.markCircuitAsModified(props.circuitManager.activeTabId.value)
         }
       },
-      // Digital wiring: the rectangle catches wire pieces the way Digital does (see wiresInRect).
-      { digitalRect: () => isDigitalWiring.value, getJunctions: () => wireJunctions.value }
+      // The rectangle catches wire pieces (see wiresInRect), split at the junction dots.
+      { getJunctions: () => wireJunctions.value }
     )
     const {
       selectedComponents,
@@ -553,24 +556,26 @@ export default {
       getJunctions: () => wireJunctions.value,
       getComponents: () => components.value,
       circuitManager: props.circuitManager,
-      applyEdit: edits => {
-        const circuit = props.circuitManager.getCircuit(props.circuitManager.activeTabId.value)
-        if (!circuit?.wires) return
-        undoHistory.pushSnapshot()
-        if (props.autosave) {
-          props.autosave.immediateAutosave()
-        }
-        if (!circuit.wireJunctions) circuit.wireJunctions = []
-        // Merging removes wires, which shifts every later wire's index; selection is by index.
-        if (edits.some(edit => edit.removeIds.length)) selection.clearSelection()
-        edits.forEach(edit => applyWireEdit(circuit.wires, circuit.wireJunctions, edit))
-        props.circuitManager.markCircuitAsModified(props.circuitManager.activeTabId.value)
-      }
+      applyEdit: applyWireEdits
     })
+    // Store edits from commitDigitalWire (in either wiring mode) as one undo step.
+    function applyWireEdits(edits) {
+      const circuit = props.circuitManager.getCircuit(props.circuitManager.activeTabId.value)
+      if (!circuit?.wires) return
+      undoHistory.pushSnapshot()
+      if (props.autosave) {
+        props.autosave.immediateAutosave()
+      }
+      if (!circuit.wireJunctions) circuit.wireJunctions = []
+      // Merging removes wires, which shifts every later wire's index; selection is by index.
+      if (edits.some(edit => edit.removeIds.length)) selection.clearSelection()
+      edits.forEach(edit => applyWireEdit(circuit.wires, circuit.wireJunctions, edit))
+      props.circuitManager.markCircuitAsModified(props.circuitManager.activeTabId.value)
+    }
     // Switching modes, or tabs, mid-draw ends the drawing (Digital keeps the legs already placed).
     watch(isDigitalWiring, () => {
       if (drawingWire.value) cancelWireDrawing()
-      // Caught wire pieces belong to Legacy-wiring rectangles; Golden Gates selects whole wires.
+      // Caught wire pieces from the other mode's last rectangle are dropped with the switch.
       selectedWireSegments.value = []
     })
     watch(

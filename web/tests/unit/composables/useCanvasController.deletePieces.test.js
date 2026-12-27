@@ -126,3 +126,29 @@ describe('deleting wire pieces caught by a rectangle', () => {
     ])
   })
 })
+
+describe('deleting a trunk wire whole', () => {
+  it('cuts its classic branches off the source pin they claimed', () => {
+    const trunk = wire('trunk', [
+      [0, 0],
+      [20, 0]
+    ])
+    const branch = wire('branch', [
+      [10, 0],
+      [10, 8]
+    ])
+    branch.startConnection.pos = P(0, 0) // the trunk's source pin
+    const { controller, circuit, boxSelect, selectedWireSegments } = setup(
+      [trunk, branch],
+      [{ pos: P(10, 0), sourceWireIndex: 0, connectedWireId: 'branch' }]
+    )
+    // Just the trunk, whole, as clicking it selects it.
+    boxSelect(P(-1, -1), P(21, 0.5))
+    selectedWireSegments.value = []
+
+    expect(controller.deleteSelectedElements()).toBe(true)
+
+    expect(circuit.value.wires.map(w => w.id)).toEqual(['branch'])
+    expect(circuit.value.wires[0].startConnection.pos).toEqual(P(10, 0))
+  })
+})

@@ -148,6 +148,12 @@
   /* Canvas-level styles for junction mode */
 }
 
+/* With Alt held, the wire being drawn must not intercept the click either: its preview runs to
+   the mouse, so it lies on top of a wire it is drawn along, such as one continued from its end */
+.junction-mode .wire.preview {
+  pointer-events: none !important;
+}
+
 /* Junction preview should not intercept events - let clicks pass through to wire */
 .junction-preview {
   pointer-events: none !important;

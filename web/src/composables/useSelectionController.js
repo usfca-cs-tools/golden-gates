@@ -9,14 +9,13 @@ export function useSelectionController(
   onWiresDeleted = null,
   onComponentsDeleted = null,
   onWireDelete = null,
-  // digitalRect: () => boolean — select wires by Digital's rectangle rules (Digital wiring).
-  // getJunctions: () => Array — the junction dots, which split Digital's wires.
-  { digitalRect = () => false, getJunctions = () => [] } = {}
+  // getJunctions: () => Array — the junction dots, which split wires into pieces.
+  { getJunctions = () => [] } = {}
 ) {
   // Selection state
   const selectedComponents = ref(new Set())
   const selectedWires = ref(new Set())
-  // Parts of wires a Digital-style rectangle caught (see digitalWiring wiresInRect), as
+  // Parts of wires a selection rectangle caught (see digitalWiring wiresInRect), as
   // { wireId, a, b } grid-unit end points: Delete removes just these pieces. Kept by position, not
   // by index, so a piece that has since changed simply no longer matches anything.
   const selectedWireSegments = ref([])
@@ -131,41 +130,17 @@ export function useSelectionController(
 
     // Find wires currently within the selection rectangle
     const wiresInRect = new Set()
-    let segmentsInRect = []
-    if (digitalRect()) {
-      // Digital: a wire piece is caught when either of its ends is inside (boundary included),
-      // and a whole wire is selected only when all of it is inside.
-      const caught = digitalWiresInRect(
-        wires.value,
-        getJunctions() || [],
-        { x: rect.x / GRID_SIZE, y: rect.y / GRID_SIZE },
-        { x: (rect.x + rect.width) / GRID_SIZE, y: (rect.y + rect.height) / GRID_SIZE }
-      )
-      caught.wholeWires.forEach(index => wiresInRect.add(index))
-      segmentsInRect = caught.segments
-    } else {
-      wires.value.forEach((wire, index) => {
-        const firstPoint = wire.points[0]
-        const lastPoint = wire.points[wire.points.length - 1]
-
-        // Calculate the visual center (midpoint) of the wire
-        const centerX = (firstPoint.x + lastPoint.x) / 2
-        const centerY = (firstPoint.y + lastPoint.y) / 2
-
-        // Convert wire center from grid units to pixels for comparison with selection rectangle
-        const centerPixels = { x: centerX * GRID_SIZE, y: centerY * GRID_SIZE }
-
-        // Check if the wire's visual center is within the selection rectangle
-        if (
-          centerPixels.x >= rect.x &&
-          centerPixels.x <= rect.x + rect.width &&
-          centerPixels.y >= rect.y &&
-          centerPixels.y <= rect.y + rect.height
-        ) {
-          wiresInRect.add(index)
-        }
-      })
-    }
+    // In both wiring modes a wire is selected whole only when all of it is inside; of the other
+    // wires, the box catches the pieces it touches (see digitalWiring wiresInRect), so Delete or a
+    // drag acts on just those pieces.
+    const caught = digitalWiresInRect(
+      wires.value,
+      getJunctions() || [],
+      { x: rect.x / GRID_SIZE, y: rect.y / GRID_SIZE },
+      { x: (rect.x + rect.width) / GRID_SIZE, y: (rect.y + rect.height) / GRID_SIZE }
+    )
+    caught.wholeWires.forEach(index => wiresInRect.add(index))
+    const segmentsInRect = caught.segments
 
     if (isMultiSelectMode.value && selectionSnapshot.value) {
       // Multi-select mode: combine previous selection with current rectangle selection

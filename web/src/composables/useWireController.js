@@ -2,6 +2,12 @@ import { ref, computed } from 'vue'
 import { componentRegistry } from '../utils/componentRegistry'
 import { GRID_SIZE, gridToPixel, pixelToGrid } from '../utils/constants'
 import { routeOrthogonal } from '../utils/orthogonalRouting'
+import {
+  applyWireEdit,
+  buildPortIndex,
+  commitDigitalWire,
+  isLooseEnd
+} from '../utils/digitalWiring'
 
 export function useWireController(components, gridSize, callbacks = {}, circuitManager = null) {
   // Wire state - use passed refs or create local ones
@@ -22,6 +28,51 @@ export function useWireController(components, gridSize, callbacks = {}, circuitM
     callbacks.addWireJunction || (junction => wireJunctions.value.push(junction))
   const removeWireJunction =
     callbacks.removeWireJunction || (index => wireJunctions.value.splice(index, 1))
+  // Stores an edit from commitDigitalWire (wires merged or added, junction dots) as one undo step.
+  const applyEdit =
+    callbacks.applyEdit || (edit => applyWireEdit(wires.value, wireJunctions.value, edit))
+
+  const portIndex = () => buildPortIndex(components.value, circuitManager)
+
+  // A wire end nothing else touches: drawing from or to it carries that wire on, as one wire.
+  function looseEnd(pos) {
+    return !!pos && isLooseEnd(wires.value, portIndex(), pos)
+  }
+
+  // Store the drawn path as a wire joined to the wires its ends lie on: continuing a wire from a
+  // loose end, or tapping a wire with a junction dot, and running output to input whichever way
+  // it was drawn. This is how a partly deleted wire is connected up again.
+  function commitThroughWires(points) {
+    const edit = commitDigitalWire({
+      wires: wires.value,
+      junctions: wireJunctions.value,
+      points,
+      ports: portIndex(),
+      newId: `wire_${Date.now()}`,
+      // Like any Golden Gates wire, it connects only where it starts and ends.
+      endsOnly: true
+    })
+    if (edit) applyEdit(edit)
+    cancelWireDrawing()
+    return !!edit
+  }
+
+  // The path drawn so far, routed on to `pos` the way the next click would route it.
+  function pathTo(pos) {
+    const last = wirePoints.value[wirePoints.value.length - 1]
+    return [...wirePoints.value, ...routeOrthogonal(last, pos, wireDirection.value)]
+  }
+
+  // Where a component's port is, in absolute grid units (null if it has no such port).
+  function portPosition(component, props, portType, index) {
+    const config = componentRegistry[component.type]
+    if (!config) return null
+    const all = config.getConnections
+      ? config.getConnections(props, circuitManager)
+      : config.connections
+    const point = (portType === 'output' ? all?.outputs : all?.inputs)?.[index]
+    return point ? { x: component.x + point.x, y: component.y + point.y } : null
+  }
 
   // Start drawing a wire from a connection point
   function startWireDrawing(componentId, portIndex, portType, mousePos) {
@@ -96,6 +147,20 @@ export function useWireController(components, gridSize, callbacks = {}, circuitM
     const component = components.value.find(c => c.id === componentId)
     if (!component) return
 
+    // A wire started on another wire (Alt-click) takes its direction from that wire's source,
+    // which a partly deleted wire may not have. When that clashes with this pin, or when it
+    // started at a wire's loose end, join it through the wires instead: the new wire then runs
+    // from the output to the input whichever end that is, and carries a loose end's wire on.
+    const start = startConnection.value
+    // (A tunnel can take either direction, so a clash with one is left to the tunnel flip below.)
+    const clash = start.portType === portType && component.type !== 'tunnel'
+    if (start.isJunction && (clash || looseEnd(start.junctionPos))) {
+      const pinPos = portPosition(component, component.props, portType, portIndex)
+      if (pinPos) commitThroughWires(pathTo(pinPos))
+      else cancelWireDrawing()
+      return
+    }
+
     // A wire must join opposite port types (one output, one input). A tunnel is a virtual
     // wire whose single tap can act as either end, so if a tunnel is involved in an
     // otherwise same-type clash, orient the tunnel to match rather than silently dropping
@@ -106,9 +171,7 @@ export function useWireController(components, gridSize, callbacks = {}, circuitM
     let tunnelFlip = null
     let endProps = component.props
     if (startConnection.value.portType === portType) {
-      const startComponent = components.value.find(
-        c => c.id === startConnection.value.componentId
-      )
+      const startComponent = components.value.find(c => c.id === startConnection.value.componentId)
       if (component.type === 'tunnel') {
         portType = portType === 'output' ? 'input' : 'output'
         endProps = { ...component.props, direction: portType }
@@ -201,7 +264,10 @@ export function useWireController(components, gridSize, callbacks = {}, circuitM
 
     addWire(wire)
     if (tunnelFlip) {
-      tunnelFlip.component.props = { ...tunnelFlip.component.props, direction: tunnelFlip.direction }
+      tunnelFlip.component.props = {
+        ...tunnelFlip.component.props,
+        direction: tunnelFlip.direction
+      }
     }
 
     // If this was a junction connection, add the junction point
@@ -341,43 +407,49 @@ export function useWireController(components, gridSize, callbacks = {}, circuitM
     if (!targetWire) return
 
     // Can't connect to the same wire we started from
-    if (startConnection.value.sourceWireIndex === wireIndex) {
+    if (startConnection.value.isJunction && startConnection.value.sourceWireIndex === wireIndex) {
       cancelWireDrawing()
       return
     }
 
-    // We need to determine if we started from an input or output
-    if (startConnection.value.portType === 'input') {
-      // Started from an input (like T), so we're connecting T to the wire's source
-      // The wire should go FROM the target wire's source TO our input
-
-      // Add the junction point as the final point
-      wirePoints.value.push(junctionPos)
-
-      // Create a wire from the target wire's source to our input
-      const wire = {
-        id: `wire_${Date.now()}`,
-        points: [...wirePoints.value].reverse(), // Reverse points for correct direction
-        // Use target wire's source (a copy: see startWireFromJunction)
-        startConnection: { ...targetWire.startConnection, pos: { ...targetWire.startConnection.pos } },
-        endConnection: startConnection.value // Our input is the destination
-      }
-
-      addWire(wire)
-
-      // Add junction point
-      wireJunctions.value.push({
-        pos: junctionPos,
-        sourceWireIndex: wireIndex,
-        connectedWireId: wire.id
-      })
-    } else {
-      // Started from an output, connecting to a wire is not typically done
-      // but if it is, it would mean connecting our output to the wire's destination
-      console.warn('Connecting from output to wire junction - unusual case')
-      cancelWireDrawing()
+    // Golden Gates' own case is a wire drawn from an input pin to tap a wire carrying a signal.
+    // Every other case (from an output pin, from another wire, or to a wire's loose end, such as
+    // what is left of a partly deleted wire) joins the drawn path through the wires.
+    if (
+      startConnection.value.isJunction ||
+      startConnection.value.portType !== 'input' ||
+      looseEnd(junctionPos)
+    ) {
+      commitThroughWires(pathTo(junctionPos))
       return
     }
+
+    // Started from an input (like T), so we're connecting T to the wire's source
+    // The wire should go FROM the target wire's source TO our input
+
+    // Add the junction point as the final point
+    wirePoints.value.push(junctionPos)
+
+    // Create a wire from the target wire's source to our input
+    const wire = {
+      id: `wire_${Date.now()}`,
+      points: [...wirePoints.value].reverse(), // Reverse points for correct direction
+      // Use target wire's source (a copy: see startWireFromJunction)
+      startConnection: {
+        ...targetWire.startConnection,
+        pos: { ...targetWire.startConnection.pos }
+      },
+      endConnection: startConnection.value // Our input is the destination
+    }
+
+    addWire(wire)
+
+    // Add junction point
+    wireJunctions.value.push({
+      pos: junctionPos,
+      sourceWireIndex: wireIndex,
+      connectedWireId: wire.id
+    })
 
     // Reset wire drawing state
     cancelWireDrawing()

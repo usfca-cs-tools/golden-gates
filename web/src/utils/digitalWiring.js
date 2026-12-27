@@ -208,6 +208,14 @@ function classifyEnd(wires, ports, p) {
   return { kind: 'free' }
 }
 
+/**
+ * Whether p is a loose end of a wire: exactly one wire ends there and nothing else (no pin, no
+ * other wire) touches it, so a wire drawn from or to p continues that wire.
+ */
+export function isLooseEnd(wires, ports, p) {
+  return classifyEnd(wires, ports, p).kind === 'merge'
+}
+
 // Points of wire w ordered so that they END at p (p must be one of w's endpoints).
 function pointsEndingAt(w, p) {
   const pts = w.points.map(q => ({ x: q.x, y: q.y }))
@@ -223,6 +231,8 @@ function pointsEndingAt(w, p) {
  * @param {Array<{x,y}>} args.points  the committed polyline, grid units, start -> end
  * @param {Map<string,'input'|'output'>} args.ports  from buildPortIndex
  * @param {string} args.newId     id for the resulting wire
+ * @param {boolean} [args.endsOnly] connect only at the leg's two ends, as Golden Gates wiring
+ *   does: no junctions where its corners touch wires, and no trimming where it runs along one
  * @returns {null | {
  *   removeIds: string[],
  *   wire: Object,
@@ -230,14 +240,16 @@ function pointsEndingAt(w, p) {
  *   remapJunctions: Array<{index: number, connectedWireId: string}>
  * }} null when the leg has zero length
  */
-export function commitDigitalWire({ wires, junctions, points, ports, newId }) {
+export function commitDigitalWire({ wires, junctions, points, ports, newId, endsOnly = false }) {
   // A zero-length leg comes back as a single point (Digital drops zero-length wires too). Parts of
   // the leg that run along existing wires are trimmed off: drawing back over a wire adds nothing,
   // and the rest of the leg then joins the wire where the overlap ends.
   let pts = cleanPolyline(points)
-  pts = trimCoveredStart(pts, wires)
-  pts = trimCoveredStart(pts.reverse(), wires).reverse()
-  pts = cleanPolyline(pts)
+  if (!endsOnly) {
+    pts = trimCoveredStart(pts, wires)
+    pts = trimCoveredStart(pts.reverse(), wires).reverse()
+    pts = cleanPolyline(pts)
+  }
   if (pts.length < 2) return null
   const leg = pts.map(p => ({ x: p.x, y: p.y }))
 
@@ -297,8 +309,9 @@ export function commitDigitalWire({ wires, junctions, points, ports, newId }) {
   // ...and wherever a corner or end of one wire lies on the other (Digital wires are single
   // segments, so an L's corner is two segment ends and connects whatever it touches). Plain
   // crossings, where neither wire has a vertex, stay unconnected — as in Digital. Ports are left
-  // to the endpoint matching above.
-  const free = p => !ports.has(posKey(p)) && !samePoint(p, head) && !samePoint(p, tail)
+  // to the endpoint matching above. With endsOnly (Golden Gates wiring), a wire connects only
+  // where it starts and ends, wherever its route runs.
+  const free = p => !endsOnly && !ports.has(posKey(p)) && !samePoint(p, head) && !samePoint(p, tail)
   for (const v of leg.slice(1, -1)) {
     if (!free(v) || hasJunctionAt(v)) continue
     const host = wireCovering(wires, v, removeIndices)
@@ -550,18 +563,24 @@ export function deleteWireSegments(wires, junctions, segments, newId) {
     ports: new Map(),
     connectEnds: false
   })
-  detachCutBranches(wires)
+  detachCutBranches(wires, junctions)
   return true
 }
 
 // A classic Golden Gates branch (Alt-click on a wire) records its trunk's source pin as its
-// startConnection, and the engine connects it there. Once a cut leaves that pin unreachable
-// along the wires from the branch, the branch starts where it is drawn instead.
-function detachCutBranches(wires) {
-  const touches = (v, w) =>
-    [firstPoint(v), lastPoint(v)].some(p => pointOnPolyline(w.points, p)) ||
-    [firstPoint(w), lastPoint(w)].some(p => pointOnPolyline(v.points, p))
+// startConnection, and the engine connects it there. Once a cut or a delete leaves that pin
+// unreachable along the wires from the branch, the branch starts where it is drawn instead.
+// Reachability follows the engine's rules (ggl.view NetBuilder), walked on the drawn wires: two
+// wires join where their ends meet, or at a junction dot that lies on both. A wire end that merely
+// rests on another wire, with no dot, does not connect them.
+export function detachCutBranches(wires, junctions = []) {
+  const ends = w => [firstPoint(w), lastPoint(w)]
+  const atDot = (w, j) => j.connectedWireId === w.id || pointOnPolyline(w.points, j.pos)
+  const joined = (v, u) =>
+    ends(v).some(p => ends(u).some(q => samePoint(p, q))) ||
+    (junctions || []).some(j => atDot(v, j) && atDot(u, j))
   for (const w of wires) {
+    if (!w?.points?.length) continue
     const pos = w.startConnection?.pos
     if (!pos || samePoint(pos, firstPoint(w))) continue
     const seen = new Set([w])
@@ -569,8 +588,10 @@ function detachCutBranches(wires) {
     let found = false
     while (queue.length && !found) {
       const v = queue.shift()
-      if (pointOnPolyline(v.points, pos)) found = true
-      for (const u of wires) if (!seen.has(u) && touches(v, u)) seen.add(u) && queue.push(u)
+      if (ends(v).some(p => samePoint(p, pos))) found = true
+      for (const u of wires) {
+        if (u?.points?.length && !seen.has(u) && joined(v, u)) seen.add(u) && queue.push(u)
+      }
     }
     if (!found) w.startConnection = { ...w.startConnection, pos: { ...firstPoint(w) } }
   }

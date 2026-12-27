@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { deleteWireSegments, wiresInRect as wiresInRectWithFlags } from '@/utils/digitalWiring'
+import {
+  deleteWireSegments,
+  detachCutBranches,
+  wiresInRect as wiresInRectWithFlags
+} from '@/utils/digitalWiring'
 
 // Most cases only care which pieces are caught; the inside-the-box flags are tested on their own.
 const wiresInRect = (...args) => {
@@ -167,7 +171,9 @@ describe('deleteWireSegments', () => {
       [10, 0]
     ])
     const wires = [trunk, branch]
-    deleteWireSegments(wires, [], [{ wireId: 'br', a: P(5, 8), b: P(12, 8) }], ids())
+    // Its dot on the trunk, as an Alt-click branch always has.
+    const junctions = [{ pos: P(5, 0), sourceWireIndex: 0, connectedWireId: 'br' }]
+    deleteWireSegments(wires, junctions, [{ wireId: 'br', a: P(5, 8), b: P(12, 8) }], ids())
     expect(wires[1].startConnection.pos).toEqual(P(0, 0))
     expect(wires[1].endConnection.pos).toEqual(P(5, 8))
   })
@@ -332,5 +338,97 @@ describe('deleteWireSegments with classic branches', () => {
     deleteWireSegments(wires, junctions, [{ wireId: 'trunk', a: P(10, 0), b: P(20, 0) }], ids())
     const branch = wires.find(w => w.id === 'branch')
     expect(branch.startConnection.pos).toEqual(P(0, 0))
+  })
+
+  // The engine joins wires only where their ends meet or at a dot, so a cut-off trunk resting on
+  // another wire of the same pin (no dot) does not keep its branch connected.
+  it('a trunk end left resting on another wire, with no dot, does not reach the pin', () => {
+    const other = wire('other', [
+      [1, 5],
+      [20, 5],
+      [20, 30]
+    ])
+    const trunk = wire('trunk', [
+      [1, 5],
+      [1, 0],
+      [20, 0],
+      [20, 5],
+      [35, 5]
+    ])
+    const branch = wire('branch', [
+      [10, 0],
+      [10, -5]
+    ])
+    branch.startConnection.pos = P(1, 5)
+    const wires = [other, trunk, branch]
+    const junctions = [{ pos: P(10, 0), sourceWireIndex: 1, connectedWireId: 'branch' }]
+    deleteWireSegments(
+      wires,
+      junctions,
+      [
+        { wireId: 'trunk', a: P(20, 5), b: P(35, 5) },
+        { wireId: 'trunk', a: P(1, 5), b: P(1, 0) }
+      ],
+      ids()
+    )
+    expect(wires.find(w => w.id === 'trunk').points.at(-1)).toEqual(P(20, 5)) // on other's corner
+    expect(wires.find(w => w.id === 'branch').startConnection.pos).toEqual(P(10, 0))
+  })
+})
+
+describe('detachCutBranches', () => {
+  const branchOff = trunkPoints => {
+    const trunk = wire('trunk', trunkPoints)
+    const branch = wire('branch', [
+      [10, 0],
+      [10, 8]
+    ])
+    branch.startConnection.pos = P(0, 0)
+    return { trunk, branch }
+  }
+
+  it('keeps a branch whose trunk reaches the pin through a dot', () => {
+    const { trunk, branch } = branchOff([
+      [10, 0],
+      [20, 0]
+    ])
+    const feed = wire('feed', [
+      [0, 0],
+      [0, -3],
+      [15, -3],
+      [15, 0]
+    ])
+    // feed, from the pin, ends on the trunk at (15,0), joined there by a dot
+    const junctions = [
+      { pos: P(10, 0), sourceWireIndex: 0, connectedWireId: 'branch' },
+      { pos: P(15, 0), sourceWireIndex: 0, connectedWireId: 'feed' }
+    ]
+    detachCutBranches([trunk, branch, feed], junctions)
+    expect(branch.startConnection.pos).toEqual(P(0, 0))
+  })
+
+  it('detaches a branch whose trunk only rests on a wire to the pin, with no dot', () => {
+    const { trunk, branch } = branchOff([
+      [10, 0],
+      [20, 0]
+    ])
+    const feed = wire('feed', [
+      [0, 0],
+      [0, -3],
+      [15, -3],
+      [15, 0]
+    ])
+    const junctions = [{ pos: P(10, 0), sourceWireIndex: 0, connectedWireId: 'branch' }]
+    detachCutBranches([trunk, branch, feed], junctions)
+    expect(branch.startConnection.pos).toEqual(P(10, 0))
+  })
+
+  it('detaches a branch whose trunk is gone', () => {
+    const { branch } = branchOff([
+      [0, 0],
+      [20, 0]
+    ])
+    detachCutBranches([branch], [])
+    expect(branch.startConnection.pos).toEqual(P(10, 0))
   })
 })

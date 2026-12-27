@@ -42,6 +42,16 @@ function setup({ digital = true, running = false } = {}) {
   const selectedWires = ref(new Set())
   const selectedWireSegments = ref([])
   const pushSnapshot = vi.fn()
+  const selection = {
+    clearSelection: vi.fn(),
+    selectComponent: vi.fn(),
+    selectWire: vi.fn(),
+    checkAndClearJustFinished: () => false,
+    isSelecting: ref(false),
+    selectedComponents: ref(new Set()),
+    selectedWires,
+    selectedWireSegments
+  }
   const controller = useCanvasController(
     circuitManager,
     {
@@ -50,21 +60,13 @@ function setup({ digital = true, running = false } = {}) {
       gridSize: ref(GRID_SIZE)
     },
     { drawingWire: ref(false), cancelWireDrawing: vi.fn(), currentMousePos: ref(null) },
-    {
-      clearSelection: vi.fn(),
-      selectComponent: vi.fn(),
-      checkAndClearJustFinished: () => false,
-      isSelecting: ref(false),
-      selectedComponents: ref(new Set()),
-      selectedWires,
-      selectedWireSegments
-    },
+    selection,
     { isDragging: () => false, dragging: ref(null) },
     { pushSnapshot },
     {
       digitalWiring: { isDrawing: ref(false), move: vi.fn(), stop: vi.fn() },
       isDigitalWiring: ref(digital),
-      isRunning: () => running
+      isRunning: () => (typeof running === 'function' ? running() : running)
     }
   )
   const ev = (extra = {}) => ({
@@ -103,7 +105,8 @@ function setup({ digital = true, running = false } = {}) {
     drag,
     moveTo,
     ev,
-    circuitManager
+    circuitManager,
+    selection
   }
 }
 
@@ -193,13 +196,102 @@ describe('dragging caught wire pieces (Legacy wiring)', () => {
     expect(xy(circuit.value.wires[0])[1]).toEqual([9, 4])
   })
 
-  it('does nothing in Golden Gates wiring or while the simulation runs', () => {
-    for (const opts of [{ digital: false }, { running: true }]) {
-      const { controller, circuit, boxJog, drag } = setup(opts)
-      boxJog()
-      drag(P(4, 2), P(7, 2))
-      expect(controller.isStretching()).toBe(false)
-      expect(xy(circuit.value.wires[0])[1]).toEqual([4, 4])
-    }
+  it('does nothing while the simulation runs', () => {
+    const { controller, circuit, boxJog, drag } = setup({ running: true })
+    boxJog()
+    drag(P(4, 2), P(7, 2))
+    expect(controller.isStretching()).toBe(false)
+    expect(xy(circuit.value.wires[0])[1]).toEqual([4, 4])
+  })
+})
+
+describe('dragging caught wire pieces (Golden Gates wiring)', () => {
+  it('moves the jog and stretches the legs the same way', () => {
+    const { controller, circuit, boxJog, drag, pushSnapshot } = setup({ digital: false })
+    boxJog()
+    drag(P(4, 2), P(7, 2))
+    expect(controller.isStretching()).toBe(true)
+    controller.handleMouseUp()
+    expect(xy(circuit.value.wires[0])).toEqual([
+      [0, 4],
+      [7, 4],
+      [7, 0],
+      [10, 0]
+    ])
+    expect(pushSnapshot).toHaveBeenCalledTimes(1)
+  })
+
+  it('holds the jog one step short of either end', () => {
+    const { controller, circuit, boxJog, drag } = setup({ digital: false })
+    boxJog()
+    drag(P(4, 2), P(400, 2))
+    controller.handleMouseUp()
+    expect(xy(circuit.value.wires[0])[1]).toEqual([9, 4])
+  })
+
+  it('the click after the drag keeps the caught pieces instead of selecting the whole wire', () => {
+    const { controller, boxJog, drag, ev, selection, selectedWireSegments } = setup({
+      digital: false
+    })
+    boxJog()
+    drag(P(4, 2), P(6, 2))
+    controller.handleMouseUp()
+    controller.handleWireClick(0, ev())
+    expect(selection.selectWire).not.toHaveBeenCalled()
+    expect(selectedWireSegments.value.length).toBeGreaterThan(0)
+  })
+
+  it('a release over empty canvas does not clear the caught pieces', () => {
+    const { controller, boxJog, drag, ev, selection } = setup({ digital: false })
+    boxJog()
+    drag(P(4, 2), P(6, 3))
+    controller.handleMouseUp()
+    const canvas = { classList: { contains: () => false } }
+    controller.handleCanvasClick(ev({ target: canvas, currentTarget: canvas }))
+    expect(selection.clearSelection).not.toHaveBeenCalled()
+  })
+
+  it('a later click on a wire with nothing caught selects it as before', () => {
+    const { controller, boxJog, drag, ev, selection, selectedWireSegments } = setup({
+      digital: false
+    })
+    boxJog()
+    drag(P(4, 2), P(6, 2))
+    controller.handleMouseUp()
+    controller.handleWireClick(0, ev()) // the drag's own click
+    selectedWireSegments.value = []
+    controller.handleWireMouseDown(0, ev())
+    controller.handleWireClick(0, ev())
+    expect(selection.selectWire.mock.calls.at(-1)[0]).toBe(0)
+  })
+
+  it('starting the simulation mid-drag ends the drag where it was', () => {
+    let running = false
+    const { controller, circuit, boxJog, drag, moveTo } = setup({
+      digital: false,
+      running: () => running
+    })
+    boxJog()
+    drag(P(4, 2), P(6, 2))
+    running = true
+    moveTo(P(8, 2))
+    expect(controller.isStretching()).toBe(false)
+    expect(xy(circuit.value.wires[0])[1]).toEqual([6, 4])
+  })
+
+  it('arrow keys move the caught pieces', () => {
+    const { controller, circuit, boxJog, ev } = setup({ digital: false })
+    boxJog()
+    controller.handleKeyDown(ev({ key: 'ArrowRight' }))
+    expect(xy(circuit.value.wires[0])[1]).toEqual([5, 4])
+  })
+
+  it('does not start while a wire is being drawn or with Alt held', () => {
+    const { controller, boxJog, drag, ev } = setup({ digital: false })
+    boxJog()
+    controller.handleWireMouseDown(0, ev({ altKey: true }))
+    expect(controller.isStretching()).toBe(false)
+    drag(P(4, 2), P(6, 2))
+    expect(controller.isStretching()).toBe(true)
   })
 })
