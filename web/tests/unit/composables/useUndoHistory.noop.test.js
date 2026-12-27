@@ -53,4 +53,14 @@ describe('undo skips steps that would change nothing', () => {
     history.undo()
     expect(circuit.components.map(c => c.id)).toEqual(['t'])
   })
+
+  it('while running, skips a step that differs only in what the run wrote', () => {
+    const { circuit, history } = setup()
+    history.pushSnapshot()
+    circuit.components.push({ id: 'i', type: 'input', x: 0, y: 0, props: { value: 0 } })
+    history.pushSnapshot() // e.g. Ctrl+D with nothing selected, mid-run
+    circuit.components.splice(0, 1, { id: 'i', type: 'input', x: 0, y: 0, props: { value: 1 } })
+    history.undo({ ignoreRunState: true })
+    expect(circuit.components).toHaveLength(0)
+  })
 })

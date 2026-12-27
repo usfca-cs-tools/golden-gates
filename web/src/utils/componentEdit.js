@@ -61,27 +61,70 @@ export function createEditCoalescer() {
   return { keyFor, end }
 }
 
-/**
- * Run `restore` (an undo or redo that replaces the circuit's components) and then put each Input
- * still present back to the value it had before. While the circuit runs, an Input's value is what
- * the user is driving the simulation with and what the engine holds: toggling it is not an undo
- * step (see RUNTIME_ONLY_FIELDS), so undoing a real edit must not silently rewind it either — the
- * canvas would show one value while the engine simulates another.
- */
-export function keepingInputValues(getComponents, restore) {
-  const before = getComponents()
-  const values = new Map()
-  for (const c of before) {
-    if (c.type === 'input') values.set(c.id, { value: c.props?.value, base: c.props?.base })
-  }
-  restore()
-  const components = getComponents()
-  // An undo that switched to another circuit's tab: its inputs aren't the ones being driven.
-  if (components !== before) return
-  components.forEach((c, i) => {
-    const kept = values.get(c.id)
-    if (c.type !== 'input' || !kept) return
-    if (c.props?.value === kept.value && c.props?.base === kept.base) return
-    components.splice(i, 1, { ...c, props: { ...c.props, value: kept.value, base: kept.base } })
+// What a running simulation writes onto the circuit, by component type: Inputs are what the user
+// drives it with, the rest is what the engine reports back. Mirrors what saving strips as run
+// state (useFileService buildCircuitData). Any component can also carry a run error.
+const RUN_STATE_PROPS = {
+  input: ['value', 'base', 'lastUpdate'],
+  output: ['value', 'lastUpdate'],
+  probe: ['value', 'lastUpdate'],
+  ram: ['data', 'lastMemoryUpdate'],
+  test: ['status', 'lastUpdate']
+}
+const RUN_ERROR_PROPS = ['hasError', 'hasWarning', 'errorMessageId', 'errorDetails']
+const WIRE_RUN_STATE = ['value', 'stepActive', 'stepStyle']
+
+const pick = (obj, keys) => Object.fromEntries(keys.map(k => [k, obj?.[k]]))
+const runPropsOf = c => [...(RUN_STATE_PROPS[c.type] || []), ...RUN_ERROR_PROPS]
+
+// Put `kept` back on each item of `list` with the same id whose run state the restore changed.
+function restoreRunState(list, kept, keysOf, apply) {
+  list.forEach((item, i) => {
+    const before = kept.get(item.id)
+    if (!before) return
+    const now = pick(apply === 'props' ? item.props : item, keysOf(item))
+    if (JSON.stringify(now) === JSON.stringify(before)) return
+    list.splice(
+      i,
+      1,
+      apply === 'props' ? { ...item, props: { ...item.props, ...before } } : { ...item, ...before }
+    )
   })
+}
+
+/**
+ * Run `restore` (an undo or redo that replaces the circuit's components and wires) while the
+ * simulation runs, and then put back what the run has written onto each component and wire still
+ * present. That state is not an edit: toggling an Input is not an undo step (see
+ * RUNTIME_ONLY_FIELDS), and an Output shows what the engine computed. Rewinding it would leave the
+ * canvas showing one value while the simulation holds another.
+ */
+export function keepingRunState({ getComponents, getWires }, restore) {
+  const components = getComponents()
+  const wires = getWires()
+  const keptComponents = new Map(components.map(c => [c.id, pick(c.props, runPropsOf(c))]))
+  const keptWires = new Map(wires.filter(w => w.id).map(w => [w.id, pick(w, WIRE_RUN_STATE)]))
+  restore()
+  // An undo that switched to another circuit's tab: that circuit's state isn't the one running.
+  if (getComponents() !== components) return
+  restoreRunState(components, keptComponents, runPropsOf, 'props')
+  restoreRunState(wires, keptWires, () => WIRE_RUN_STATE, 'wire')
+}
+
+/**
+ * A circuit state ({ components, wires, wireJunctions }) with everything a run writes removed:
+ * what is left is the design. Undo compares states this way while the simulation runs, since a
+ * step that differs only in run state would restore nothing (keepingRunState puts it back).
+ */
+export function withoutRunState(state) {
+  const omit = (obj, keys) => {
+    const copy = { ...obj }
+    for (const k of keys) delete copy[k]
+    return copy
+  }
+  return {
+    ...state,
+    components: (state.components || []).map(c => ({ ...c, props: omit(c.props, runPropsOf(c)) })),
+    wires: (state.wires || []).map(w => omit(w, WIRE_RUN_STATE))
+  }
 }

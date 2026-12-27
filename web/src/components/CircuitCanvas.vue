@@ -224,7 +224,7 @@ import { useUndoHistory } from '../composables/useUndoHistory'
 import { useDigitalWiring } from '../composables/useDigitalWiring'
 import { useWiringMode } from '../composables/useWiringMode'
 import { applyWireEdit } from '../utils/digitalWiring'
-import { createEditCoalescer, keepingInputValues } from '../utils/componentEdit'
+import { createEditCoalescer, keepingRunState } from '../utils/componentEdit'
 
 export default {
   name: 'CircuitCanvas',
@@ -519,14 +519,17 @@ export default {
 
     // Undo/redo replace the wire list wholesale; wires are selected by index, so carry the
     // selection across by id, or Delete right after an undo could remove a different wire.
-    // Undo/redo keep the selection on the same items and, while the circuit runs, the values the
-    // user is driving its Inputs with (see keepingInputValues).
+    // Undo/redo keep the selection on the same items and, while the circuit runs, what the run
+    // has written onto the circuit: Input values, Output readings (see keepingRunState).
+    const runState = { getComponents: () => components.value, getWires: () => wires.value }
     const restoring = step => () =>
       selection.preservingSelection(() =>
-        props.isRunning ? keepingInputValues(() => components.value, step) : step()
+        props.isRunning ? keepingRunState(runState, step) : step()
       )
-    const undoKeepingSelection = restoring(() => undoHistory.undo())
-    const redoKeepingSelection = restoring(() => undoHistory.redo())
+    // While running, a step that differs only in run state changes nothing: skip it too.
+    const runOptions = () => ({ ignoreRunState: !!props.isRunning })
+    const undoKeepingSelection = restoring(() => undoHistory.undo(runOptions()))
+    const redoKeepingSelection = restoring(() => undoHistory.redo(runOptions()))
 
     // Digital-style wiring (toolbar toggle). Each click is one undo step: snapshot, then
     // merge/append the wire(s) and junctions in the active circuit's model in one go.
@@ -812,10 +815,14 @@ export default {
       // The canvas only hears a mouse-up over itself. Released anywhere else (the sidebar, the
       // tab bar, outside the window), a drag or rubber band would stay open and keep following the
       // pointer with no button held; end it wherever the button comes up, as Digital does.
-      const handleGlobalMouseUp = () => {
+      const handleGlobalMouseUp = event => {
         if (!isManipulating()) return
         handleMouseUp()
         stopAutoScroll()
+        // Ending a rubber band flags the click that follows the release so it doesn't deselect
+        // what was just selected. Released off the canvas, that click never reaches it: clear the
+        // flag, or it would swallow the user's next real click on the canvas.
+        if (!canvasSvg.value?.contains(event.target)) checkAndClearJustFinished()
       }
       window.addEventListener('mouseup', handleGlobalMouseUp)
 

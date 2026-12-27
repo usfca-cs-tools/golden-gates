@@ -1,4 +1,5 @@
 import { ref, computed } from 'vue'
+import { withoutRunState } from '../utils/componentEdit'
 
 const MAX_HISTORY = 50
 
@@ -20,6 +21,10 @@ export function useUndoHistory(circuitManager) {
   // Key of the run of edits the top snapshot stands for (see pushSnapshot); null when the top
   // snapshot must not absorb further edits.
   let coalesceKey = null
+  // True while the top snapshot was pushed with a redo stack still standing: whether that action
+  // forked the timeline (a real change) or changed nothing is only known once the circuit can be
+  // compared with it, at the next push, undo or redo (see settleFork).
+  const forkPending = ref(false)
 
   function takeSnapshot() {
     const circuit = circuitManager.activeCircuit?.value
@@ -62,6 +67,7 @@ export function useUndoHistory(circuitManager) {
       clearTestStatuses()
       return
     }
+    settleFork()
     const s = takeSnapshot()
     coalesceKey = s ? key : null
     if (!s) return
@@ -69,8 +75,9 @@ export function useUndoHistory(circuitManager) {
     if (history.value.length > MAX_HISTORY) {
       history.value.shift()
     }
-    // A fresh edit forks the timeline: whatever you'd undone can no longer be redone.
-    redoStack.value = []
+    // A fresh edit forks the timeline: whatever you'd undone can no longer be redone. But the
+    // snapshot comes before the action, which may change nothing; settleFork decides later.
+    forkPending.value = redoStack.value.length > 0
     clearTestStatuses()
   }
 
@@ -78,11 +85,34 @@ export function useUndoHistory(circuitManager) {
    * What a snapshot looks like for "would restoring it change anything?". Test badges are left out:
    * pushSnapshot resets them after capturing, so they differ even when nothing was edited.
    */
-  function contentKey(state) {
+  function contentKey(rawState, ignoreRunState) {
+    const state = ignoreRunState ? withoutRunState(rawState) : rawState
     const components = (state.components || []).map(c =>
       c.type === 'test' && c.props?.status ? { ...c, props: { ...c.props, status: undefined } } : c
     )
     return JSON.stringify([components, state.wires || [], state.wireJunctions || []])
+  }
+
+  /**
+   * Resolve a pending fork: if the circuit no longer matches the snapshot pushed before the last
+   * action, that action was a real edit and what you'd undone can no longer be redone. If it still
+   * matches, the action changed nothing, and Redo keeps working as in Digital.
+   */
+  function settleFork() {
+    if (!forkPending.value) return
+    forkPending.value = false
+    if (lastActionChangedCircuit()) redoStack.value = []
+  }
+
+  // Whether the circuit has moved on from the snapshot on top of the history.
+  function lastActionChangedCircuit() {
+    const top = history.value[history.value.length - 1]
+    if (!top) return false
+    const circuit = top.tabId
+      ? circuitManager.allCircuits?.value?.get(top.tabId)
+      : circuitManager.activeCircuit?.value
+    // What a running simulation writes (Input toggles, Output readings) is not an edit.
+    return !circuit || contentKey(top, true) !== contentKey(circuit, true)
   }
 
   /**
@@ -97,7 +127,7 @@ export function useUndoHistory(circuitManager) {
    * clipboard, a drag cancelled with Esc or released where it started). Restoring one is a Ctrl+Z
    * that visibly does nothing; Digital records only real modifications, so skip them.
    */
-  function popRestorable(from) {
+  function popRestorable(from, ignoreRunState) {
     const circuits = circuitManager.allCircuits?.value
     while (from.value.length > 0) {
       const target = from.value.pop()
@@ -105,7 +135,7 @@ export function useUndoHistory(circuitManager) {
         ? circuits?.get(target.tabId)
         : circuitManager.activeCircuit?.value
       if (!circuit) continue
-      if (contentKey(target) === contentKey(circuit)) continue
+      if (contentKey(target, ignoreRunState) === contentKey(circuit, ignoreRunState)) continue
       return target
     }
     return null
@@ -116,9 +146,10 @@ export function useUndoHistory(circuitManager) {
    * (past -> future) and redo (future -> past). Capturing the current state as we go is what
    * makes the two operations invertible.
    */
-  function restoreFrom(from, to) {
+  function restoreFrom(from, to, { ignoreRunState = false } = {}) {
     coalesceKey = null
-    const target = popRestorable(from)
+    settleFork()
+    const target = popRestorable(from, ignoreRunState)
     if (!target) return
 
     // Switch to the tab the snapshot was taken on, if different
@@ -143,13 +174,13 @@ export function useUndoHistory(circuitManager) {
   }
 
   /** Restore the most recent snapshot from the history stack. */
-  function undo() {
-    restoreFrom(history, redoStack)
+  function undo(options) {
+    restoreFrom(history, redoStack, options)
   }
 
   /** Re-apply the most recently undone snapshot. */
-  function redo() {
-    restoreFrom(redoStack, history)
+  function redo(options) {
+    restoreFrom(redoStack, history, options)
   }
 
   /** Discard the most recently pushed snapshot without restoring it. Used to cancel a
@@ -157,6 +188,7 @@ export function useUndoHistory(circuitManager) {
    * so it leaves no phantom entry on the undo stack. */
   function dropLastSnapshot() {
     coalesceKey = null
+    forkPending.value = false
     history.value.pop()
   }
 
@@ -169,13 +201,17 @@ export function useUndoHistory(circuitManager) {
    * reference tabs that no longer exist. */
   function clear() {
     coalesceKey = null
+    forkPending.value = false
     history.value = []
     redoStack.value = []
   }
 
   /** True when there is at least one snapshot to restore / re-apply. */
   const canUndo = computed(() => history.value.length > 0)
-  const canRedo = computed(() => redoStack.value.length > 0)
+  // A pending fork is settled here too, so canRedo is right before the next history action.
+  const canRedo = computed(
+    () => redoStack.value.length > 0 && !(forkPending.value && lastActionChangedCircuit())
+  )
 
   return {
     pushSnapshot,

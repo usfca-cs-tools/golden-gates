@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { changedFields, createEditCoalescer, keepingInputValues } from '@/utils/componentEdit'
+import { changedFields, createEditCoalescer, keepingRunState } from '@/utils/componentEdit'
 
 // Decides whether an inspector edit is an undo step, and which earlier edit it folds into: the
 // inspector emits an update per keystroke, and typing "G1" into a label should undo as one step.
@@ -99,28 +99,46 @@ describe('createEditCoalescer', () => {
   })
 })
 
-describe('keepingInputValues', () => {
+describe('keepingRunState', () => {
+  // A restore stands in for undo: it replaces the circuit's arrays' contents in place.
+  function circuit(components, wires = []) {
+    return { components, wires, deps: { getComponents: () => components, getWires: () => wires } }
+  }
+  const replaceAll = (list, items) => () => list.splice(0, list.length, ...items)
+
   it('keeps the running value of an Input the restore would rewind', () => {
-    const list = [{ id: 'i', type: 'input', props: { value: 1, base: 10, label: 'A' } }]
-    keepingInputValues(
-      () => list,
-      () => list.splice(0, 1, { id: 'i', type: 'input', props: { value: 0, base: 10, label: 'B' } })
+    const c = circuit([{ id: 'i', type: 'input', props: { value: 1, base: 10, label: 'A' } }])
+    keepingRunState(
+      c.deps,
+      replaceAll(c.components, [
+        { id: 'i', type: 'input', props: { value: 0, base: 10, label: 'B' } }
+      ])
     )
-    expect(list[0].props).toEqual({ value: 1, base: 10, label: 'B' })
+    expect(c.components[0].props).toEqual({ value: 1, base: 10, label: 'B' })
   })
 
-  it('leaves non-inputs and inputs the restore brings back alone', () => {
-    const list = [{ id: 'k', type: 'constant', props: { value: 3 } }]
-    keepingInputValues(
-      () => list,
-      () =>
-        list.splice(
-          0,
-          1,
-          { id: 'k', type: 'constant', props: { value: 5 } },
-          { id: 'new', type: 'input', props: { value: 1 } }
-        )
+  it('keeps what the engine shows on an Output and on a wire', () => {
+    const c = circuit(
+      [{ id: 'o', type: 'output', props: { value: 0, label: 'Y' } }],
+      [{ id: 'w', points: [], value: 0, stepActive: true }]
     )
-    expect(list.map(c => c.props.value)).toEqual([5, 1])
+    keepingRunState(c.deps, () => {
+      c.components.splice(0, 1, { id: 'o', type: 'output', props: { value: 1, label: 'Z' } })
+      c.wires.splice(0, 1, { id: 'w', points: [{ x: 1, y: 1 }], value: 1, stepActive: false })
+    })
+    expect(c.components[0].props).toEqual({ value: 0, label: 'Z' })
+    expect(c.wires[0]).toEqual({ id: 'w', points: [{ x: 1, y: 1 }], value: 0, stepActive: true })
+  })
+
+  it('leaves design values and items the restore brings back alone', () => {
+    const c = circuit([{ id: 'k', type: 'constant', props: { value: 3 } }])
+    keepingRunState(
+      c.deps,
+      replaceAll(c.components, [
+        { id: 'k', type: 'constant', props: { value: 5 } },
+        { id: 'new', type: 'input', props: { value: 1 } }
+      ])
+    )
+    expect(c.components.map(x => x.props.value)).toEqual([5, 1])
   })
 })
