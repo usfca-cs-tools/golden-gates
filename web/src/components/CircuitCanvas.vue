@@ -89,6 +89,16 @@
             @value-hover-end="hideWireValueTooltip"
           />
 
+          <!-- Wire pieces a Digital-style selection rectangle caught (Delete removes just these) -->
+          <g class="wire-piece-selection">
+            <Wire
+              v-for="(piece, i) in selectedWireSegments"
+              :key="`piece-${i}`"
+              :points="[piece.a, piece.b]"
+              :selected="true"
+            />
+          </g>
+
           <!-- Wire preview during drawing -->
           <Wire
             v-if="drawingWire && wirePoints.length > 0"
@@ -483,10 +493,13 @@ export default {
           circuit.wires.splice(index, 1)
           props.circuitManager.markCircuitAsModified(props.circuitManager.activeTabId.value)
         }
-      }
+      },
+      // Digital wiring: the rectangle catches wire pieces the way Digital does (see wiresInRect).
+      { digitalRect: () => isDigitalWiring.value, getJunctions: () => wireJunctions.value }
     )
     const {
       selectedComponents,
+      selectedWireSegments,
       isSelecting,
       selectionRect,
       startSelection,
@@ -557,6 +570,8 @@ export default {
     // Switching modes, or tabs, mid-draw ends the drawing (Digital keeps the legs already placed).
     watch(isDigitalWiring, () => {
       if (drawingWire.value) cancelWireDrawing()
+      // Caught wire pieces belong to Legacy-wiring rectangles; Golden Gates selects whole wires.
+      selectedWireSegments.value = []
     })
     watch(
       () => props.circuitManager.activeTabId.value,
@@ -1151,6 +1166,7 @@ export default {
       components,
       wires,
       selectedComponents,
+      selectedWireSegments,
       selectedWires: selection.selectedWires,
       isSelecting,
       selectionRect,

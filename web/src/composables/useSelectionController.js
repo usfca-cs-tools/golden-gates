@@ -1,17 +1,25 @@
 import { ref, computed } from 'vue'
 import { componentRegistry } from '../utils/componentRegistry'
 import { GRID_SIZE } from '../utils/constants'
+import { wiresInRect as digitalWiresInRect } from '../utils/digitalWiring'
 
 export function useSelectionController(
   components,
   wires,
   onWiresDeleted = null,
   onComponentsDeleted = null,
-  onWireDelete = null
+  onWireDelete = null,
+  // digitalRect: () => boolean — select wires by Digital's rectangle rules (Digital wiring).
+  // getJunctions: () => Array — the junction dots, which split Digital's wires.
+  { digitalRect = () => false, getJunctions = () => [] } = {}
 ) {
   // Selection state
   const selectedComponents = ref(new Set())
   const selectedWires = ref(new Set())
+  // Parts of wires a Digital-style rectangle caught (see digitalWiring wiresInRect), as
+  // { wireId, a, b } grid-unit end points: Delete removes just these pieces. Kept by position, not
+  // by index, so a piece that has since changed simply no longer matches anything.
+  const selectedWireSegments = ref([])
 
   // Rubber-band selection state
   const isSelecting = ref(false)
@@ -48,12 +56,14 @@ export function useSelectionController(
     if (clearExisting) {
       selectedComponents.value.clear()
       selectedWires.value.clear()
+      selectedWireSegments.value = []
       selectionSnapshot.value = null
     } else {
       // In multi-select mode, capture current selection as snapshot
       selectionSnapshot.value = {
         components: new Set(selectedComponents.value),
-        wires: new Set(selectedWires.value)
+        wires: new Set(selectedWires.value),
+        segments: [...selectedWireSegments.value]
       }
     }
   }
@@ -121,27 +131,41 @@ export function useSelectionController(
 
     // Find wires currently within the selection rectangle
     const wiresInRect = new Set()
-    wires.value.forEach((wire, index) => {
-      const firstPoint = wire.points[0]
-      const lastPoint = wire.points[wire.points.length - 1]
+    let segmentsInRect = []
+    if (digitalRect()) {
+      // Digital: a wire piece is caught when either of its ends is inside (boundary included),
+      // and a whole wire is selected only when all of it is inside.
+      const caught = digitalWiresInRect(
+        wires.value,
+        getJunctions() || [],
+        { x: rect.x / GRID_SIZE, y: rect.y / GRID_SIZE },
+        { x: (rect.x + rect.width) / GRID_SIZE, y: (rect.y + rect.height) / GRID_SIZE }
+      )
+      caught.wholeWires.forEach(index => wiresInRect.add(index))
+      segmentsInRect = caught.segments
+    } else {
+      wires.value.forEach((wire, index) => {
+        const firstPoint = wire.points[0]
+        const lastPoint = wire.points[wire.points.length - 1]
 
-      // Calculate the visual center (midpoint) of the wire
-      const centerX = (firstPoint.x + lastPoint.x) / 2
-      const centerY = (firstPoint.y + lastPoint.y) / 2
+        // Calculate the visual center (midpoint) of the wire
+        const centerX = (firstPoint.x + lastPoint.x) / 2
+        const centerY = (firstPoint.y + lastPoint.y) / 2
 
-      // Convert wire center from grid units to pixels for comparison with selection rectangle
-      const centerPixels = { x: centerX * GRID_SIZE, y: centerY * GRID_SIZE }
+        // Convert wire center from grid units to pixels for comparison with selection rectangle
+        const centerPixels = { x: centerX * GRID_SIZE, y: centerY * GRID_SIZE }
 
-      // Check if the wire's visual center is within the selection rectangle
-      if (
-        centerPixels.x >= rect.x &&
-        centerPixels.x <= rect.x + rect.width &&
-        centerPixels.y >= rect.y &&
-        centerPixels.y <= rect.y + rect.height
-      ) {
-        wiresInRect.add(index)
-      }
-    })
+        // Check if the wire's visual center is within the selection rectangle
+        if (
+          centerPixels.x >= rect.x &&
+          centerPixels.x <= rect.x + rect.width &&
+          centerPixels.y >= rect.y &&
+          centerPixels.y <= rect.y + rect.height
+        ) {
+          wiresInRect.add(index)
+        }
+      })
+    }
 
     if (isMultiSelectMode.value && selectionSnapshot.value) {
       // Multi-select mode: combine previous selection with current rectangle selection
@@ -154,10 +178,15 @@ export function useSelectionController(
 
       selectedComponents.value = newSelectedComponents
       selectedWires.value = newSelectedWires
+      selectedWireSegments.value = uniqueSegments([
+        ...(selectionSnapshot.value.segments || []),
+        ...segmentsInRect
+      ])
     } else {
       // Single-select mode: selection is exactly what's in the rectangle
       selectedComponents.value = componentsInRect
       selectedWires.value = wiresInRect
+      selectedWireSegments.value = segmentsInRect
     }
   }
 
@@ -166,6 +195,7 @@ export function useSelectionController(
     if (!isMultiSelect) {
       selectedComponents.value.clear()
       selectedWires.value.clear()
+      selectedWireSegments.value = []
     }
 
     if (selectedComponents.value.has(componentId)) {
@@ -180,6 +210,7 @@ export function useSelectionController(
     if (!isMultiSelect) {
       selectedComponents.value.clear()
       selectedWires.value.clear()
+      selectedWireSegments.value = []
     }
 
     if (selectedWires.value.has(wireIndex)) {
@@ -193,6 +224,7 @@ export function useSelectionController(
   function clearSelection() {
     selectedComponents.value.clear()
     selectedWires.value.clear()
+    selectedWireSegments.value = []
   }
 
   // Index of every wire whose id is unique in the list. A wire with no id, or one sharing its id,
@@ -232,6 +264,8 @@ export function useSelectionController(
       wireIds.filter(id => indexAfter.has(id)).map(id => indexAfter.get(id))
     )
     selectedComponents.value = new Set(componentIds.filter(id => liveComponentIds.has(id)))
+    // Undo/redo reshape wires; pieces picked out of the old shapes would delete the wrong parts.
+    selectedWireSegments.value = []
     return result
   }
 
@@ -281,6 +315,7 @@ export function useSelectionController(
     // State
     selectedComponents,
     selectedWires,
+    selectedWireSegments,
     isSelecting,
     selectionRect,
     justFinishedSelecting,
@@ -296,4 +331,16 @@ export function useSelectionController(
     deleteSelected,
     checkAndClearJustFinished
   }
+}
+
+// One entry per wire piece, whichever way round its ends were listed.
+function uniqueSegments(segments) {
+  const seen = new Set()
+  return segments.filter(s => {
+    const ends = [`${s.a.x},${s.a.y}`, `${s.b.x},${s.b.y}`].sort().join('|')
+    const key = `${s.wireId}|${ends}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }

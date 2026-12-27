@@ -2,7 +2,12 @@ import { ref, computed, watch } from 'vue'
 import { useComponentController } from './useComponentController'
 import { useClipboard } from './useClipboard'
 import { GRID_SIZE, gridToPixel, pixelToGrid } from '../utils/constants'
-import { listPorts, nearestPort, recomputeJunctionSources } from '../utils/digitalWiring'
+import {
+  listPorts,
+  nearestPort,
+  recomputeJunctionSources,
+  deleteWireSegments
+} from '../utils/digitalWiring'
 
 /**
  * Canvas Interactions - UI interaction logic for circuit canvas
@@ -217,10 +222,25 @@ export function useCanvasController(
   }
 
   /**
+   * What copy and cut put on the clipboard: the selection, plus each wire piece a Legacy-wiring
+   * rectangle caught, as a wire of its own.
+   */
+  function getClipboardElements() {
+    const elements = getSelectedElements()
+    const pieces = (selection.selectedWireSegments?.value || []).map((seg, i) => ({
+      id: `piece_${i}`,
+      points: [{ ...seg.a }, { ...seg.b }],
+      startConnection: { pos: { ...seg.a }, portType: 'output' },
+      endConnection: { pos: { ...seg.b }, portType: 'input' }
+    }))
+    return { ...elements, wires: [...elements.wires, ...pieces] }
+  }
+
+  /**
    * Copy selected elements to clipboard
    */
   async function copySelected() {
-    const selectedElements = getSelectedElements()
+    const selectedElements = getClipboardElements()
 
     if (selectedElements.components.length === 0 && selectedElements.wires.length === 0) {
       console.warn('No elements selected for copy')
@@ -251,7 +271,7 @@ export function useCanvasController(
    * Cut selected elements to clipboard
    */
   async function cutSelected() {
-    const selectedElements = getSelectedElements()
+    const selectedElements = getClipboardElements()
 
     if (selectedElements.components.length === 0 && selectedElements.wires.length === 0) {
       console.warn('No elements selected for cut')
@@ -418,8 +438,14 @@ export function useCanvasController(
    */
   function deleteSelectedElements() {
     const selectedElements = getSelectedElements()
+    // Pieces of wires a Digital-style rectangle caught (the rest of each wire stays).
+    const segments = selection.selectedWireSegments?.value || []
 
-    if (selectedElements.components.length === 0 && selectedElements.wires.length === 0) {
+    if (
+      selectedElements.components.length === 0 &&
+      selectedElements.wires.length === 0 &&
+      segments.length === 0
+    ) {
       return false
     }
 
@@ -483,6 +509,20 @@ export function useCanvasController(
           })
         // Remaining wires shifted down; keep the surviving junctions pointing at their wires.
         recomputeJunctionSources(circuit.wires, circuit.wireJunctions)
+      }
+
+      // Then the caught pieces of wires that weren't deleted whole: each wire keeps what lies
+      // outside them, split into separate wires where a piece is cut out of its middle.
+      const remainingSegments = segments.filter(seg => !deletedWireIds.includes(seg.wireId))
+      if (circuit && remainingSegments.length > 0) {
+        let n = 0
+        deleteWireSegments(
+          circuit.wires,
+          circuit.wireJunctions,
+          remainingSegments,
+          () => `wire_${Date.now()}_cut${n++}`
+        )
+        circuitManager.markCircuitAsModified(circuitManager.activeTabId.value)
       }
 
       // Clear selection after deletion
@@ -724,6 +764,8 @@ export function useCanvasController(
       // fires exactly once per drag, while the components are still at their original positions.
       if (!dragAndDrop.dragging.value?.hasMoved) {
         undoCallbacks.pushSnapshot?.()
+        // Caught wire pieces don't travel with a move; drop them so no stale highlight remains.
+        if (selection.selectedWireSegments) selection.selectedWireSegments.value = []
       }
       updateDrag(pos, { axisLock: event.shiftKey })
     }
@@ -892,6 +934,7 @@ export function useCanvasController(
         const step = event.shiftKey ? 10 : 1
         const dir = NUDGE[event.key]
         undoCallbacks.pushSnapshot?.()
+        if (selection.selectedWireSegments) selection.selectedWireSegments.value = []
         if (nudgeSelection({ x: dir.x * step, y: dir.y * step })) {
           circuitManager.markCircuitAsModified(circuitManager.activeTabId.value)
         }

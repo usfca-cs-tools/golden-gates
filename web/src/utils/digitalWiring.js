@@ -436,3 +436,197 @@ export function settleJunctionsAfterMove({
   }
   return recomputeJunctionSources(wires, junctions)
 }
+
+/**
+ * Delete parts of wires, as Digital deletes the wire segments a selection rectangle catches. A
+ * Golden Gates wire is one polyline; each segment (consecutive point pair) of it is a Digital wire.
+ * Deleting some segments leaves the runs between them, and each run becomes a wire of its own:
+ * the first keeps the original id (and its start connection, when it still starts there), the
+ * others get fresh ids. Junctions follow the run they sit on, and any left joining nothing go.
+ * Mutates `wires` and `junctions`.
+ *
+ * @param {Array} wires
+ * @param {Array} junctions
+ * @param {Array<{wireId: string, a: {x,y}, b: {x,y}}>} segments  to delete, by end points
+ * @param {() => string} newId  id for each extra wire a split creates
+ * @returns {boolean} whether anything was deleted
+ */
+// `points` with each of `extra` that lies strictly inside one of its legs inserted there.
+function withPointsOnPath(points, extra) {
+  const out = [points[0]]
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i]
+    const b = points[i + 1]
+    const along = p => Math.abs(p.x - a.x) + Math.abs(p.y - a.y)
+    const cuts = extra
+      .filter(p => insideSegment(a, b, p))
+      .sort((p, q) => along(p) - along(q))
+      .filter((p, k, arr) => k === 0 || !samePoint(p, arr[k - 1]))
+    out.push(...cuts.map(p => ({ x: p.x, y: p.y })), b)
+  }
+  return out
+}
+
+export function deleteWireSegments(wires, junctions, segments, newId) {
+  const byWire = new Map()
+  for (const s of segments) {
+    if (!byWire.has(s.wireId)) byWire.set(s.wireId, [])
+    byWire.get(s.wireId).push(s)
+  }
+  const isDoomed = (list, p, q) =>
+    list.some(
+      s => (samePoint(s.a, p) && samePoint(s.b, q)) || (samePoint(s.a, q) && samePoint(s.b, p))
+    )
+
+  let deleted = false
+  const touchedIds = []
+  const previousPaths = []
+  for (const [wireId, list] of byWire) {
+    const index = wires.findIndex(w => w.id === wireId)
+    if (index === -1) continue
+    const wire = wires[index]
+    // Segments may end at a T-point in the middle of a polyline leg; add those points first.
+    const pts = withPointsOnPath(
+      wire.points,
+      list.flatMap(s => [s.a, s.b])
+    )
+    // Runs of kept segments, as point lists.
+    const runs = []
+    let run = null
+    for (let i = 0; i < pts.length - 1; i++) {
+      if (isDoomed(list, pts[i], pts[i + 1])) {
+        run = null
+        continue
+      }
+      if (!run) {
+        run = [pts[i]]
+        runs.push(run)
+      }
+      run.push(pts[i + 1])
+    }
+    if (runs.length === 1 && runs[0].length === pts.length) continue // nothing matched
+    const original = wire.points
+    deleted = true
+    previousPaths.push(original.map(p => ({ x: p.x, y: p.y })))
+
+    const pieces = runs
+      .filter(r => cleanPolyline(r).length >= 2)
+      .map((r, k, kept) => {
+        const points = cleanPolyline(r.map(p => ({ x: p.x, y: p.y })))
+        const head = points[0]
+        const tail = points[points.length - 1]
+        const keepsStart = k === 0 && samePoint(head, original[0])
+        const keepsEnd = k === kept.length - 1 && samePoint(tail, original[original.length - 1])
+        return {
+          ...wire,
+          id: k === 0 ? wire.id : newId(),
+          points,
+          startConnection: keepsStart
+            ? { ...wire.startConnection, pos: { ...wire.startConnection.pos } }
+            : { pos: { x: head.x, y: head.y }, portType: 'output' },
+          endConnection: keepsEnd
+            ? { ...wire.endConnection, pos: { ...wire.endConnection.pos } }
+            : { pos: { x: tail.x, y: tail.y }, portType: 'input' }
+        }
+      })
+    wires.splice(index, 1, ...pieces)
+    for (const p of pieces) touchedIds.push(p.id)
+
+    // A junction tapped by this wire belongs to whichever piece now passes through it.
+    for (const j of junctions) {
+      if (j.connectedWireId !== wireId) continue
+      const piece = pieces.find(p => pointOnPolyline(p.points, j.pos))
+      if (piece) j.connectedWireId = piece.id
+    }
+    if (pieces.length === 0) touchedIds.push(wireId)
+  }
+  if (!deleted) return false
+
+  settleJunctionsAfterMove({
+    wires,
+    junctions,
+    movedWireIds: touchedIds,
+    previousPaths,
+    ports: new Map(),
+    connectEnds: false
+  })
+  detachCutBranches(wires)
+  return true
+}
+
+// A classic Golden Gates branch (Alt-click on a wire) records its trunk's source pin as its
+// startConnection, and the engine connects it there. Once a cut leaves that pin unreachable
+// along the wires from the branch, the branch starts where it is drawn instead.
+function detachCutBranches(wires) {
+  const touches = (v, w) =>
+    [firstPoint(v), lastPoint(v)].some(p => pointOnPolyline(w.points, p)) ||
+    [firstPoint(w), lastPoint(w)].some(p => pointOnPolyline(v.points, p))
+  for (const w of wires) {
+    const pos = w.startConnection?.pos
+    if (!pos || samePoint(pos, firstPoint(w))) continue
+    const seen = new Set([w])
+    const queue = [w]
+    let found = false
+    while (queue.length && !found) {
+      const v = queue.shift()
+      if (pointOnPolyline(v.points, pos)) found = true
+      for (const u of wires) if (!seen.has(u) && touches(v, u)) seen.add(u) && queue.push(u)
+    }
+    if (!found) w.startConnection = { ...w.startConnection, pos: { ...firstPoint(w) } }
+  }
+}
+
+// p lies on segment a-b strictly between its ends.
+function insideSegment(a, b, p) {
+  return pointOnPolyline([a, b], p) && !samePoint(a, p) && !samePoint(b, p)
+}
+
+/**
+ * Split each wire into Digital's wires: straight pieces between its corners and every point where
+ * another wire ends on it or a junction dot sits on it (Digital keeps its wires split at those
+ * T-points, which is what lets a rectangle take out just the pieces around one dot).
+ * @returns {Array<{wireIndex: number, wireId: string, a: {x,y}, b: {x,y}}>}
+ */
+export function digitalSegments(wires, junctions = []) {
+  const ends = []
+  for (const w of wires) if (w?.points?.length) ends.push(firstPoint(w), lastPoint(w))
+  for (const j of junctions) ends.push(j.pos)
+  const out = []
+  wires.forEach((w, wireIndex) => {
+    const pts = w?.points || []
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i]
+      const b = pts[i + 1]
+      if (samePoint(a, b)) continue
+      const cuts = ends.filter(p => insideSegment(a, b, p))
+      const along = p => Math.abs(p.x - a.x) + Math.abs(p.y - a.y)
+      const stops = [a, ...cuts.sort((p, q) => along(p) - along(q)), b].filter(
+        (p, k, arr) => k === 0 || !samePoint(p, arr[k - 1])
+      )
+      for (let k = 0; k < stops.length - 1; k++) {
+        out.push({ wireIndex, wireId: w.id, a: { ...stops[k] }, b: { ...stops[k + 1] } })
+      }
+    }
+  })
+  return out
+}
+
+/**
+ * What a selection rectangle catches of the wires, by Digital's rules (min/max in grid units,
+ * boundary inclusive): a Digital wire is caught when either end lies inside (that is what Delete
+ * removes and what Digital highlights), and a whole Golden Gates wire is selected when every point
+ * of it lies inside (what copy takes).
+ * @returns {{ wholeWires: number[], segments: Array<{wireId, a, b}> }} segments of the other wires
+ */
+export function wiresInRect(wires, junctions, min, max) {
+  const inside = p => min.x <= p.x && p.x <= max.x && min.y <= p.y && p.y <= max.y
+  const wholeWires = []
+  wires.forEach((w, i) => {
+    if (w?.points?.length && w.points.every(inside)) wholeWires.push(i)
+  })
+  const whole = new Set(wholeWires)
+  const segments = digitalSegments(wires, junctions)
+    .filter(s => !whole.has(s.wireIndex) && (inside(s.a) || inside(s.b)))
+    .map(({ wireId, a, b }) => ({ wireId, a, b }))
+  return { wholeWires, segments }
+}
