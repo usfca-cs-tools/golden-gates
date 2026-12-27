@@ -315,8 +315,11 @@ export function useWireController(components, gridSize, callbacks = {}, circuitM
     if (!wire) return
 
     // Use the original wire's source as our source - keep the original component position
+    // Keep original component position for finding the source. Copy the position too: the
+    // branch must not share it with the trunk, or moving one end would move the other's.
     startConnection.value = {
-      ...wire.startConnection // Keep original component position for finding the source
+      ...wire.startConnection,
+      pos: { ...wire.startConnection.pos }
     }
 
     // Initialize wire drawing from the junction point
@@ -355,7 +358,8 @@ export function useWireController(components, gridSize, callbacks = {}, circuitM
       const wire = {
         id: `wire_${Date.now()}`,
         points: [...wirePoints.value].reverse(), // Reverse points for correct direction
-        startConnection: targetWire.startConnection, // Use target wire's source
+        // Use target wire's source (a copy: see startWireFromJunction)
+        startConnection: { ...targetWire.startConnection, pos: { ...targetWire.startConnection.pos } },
         endConnection: startConnection.value // Our input is the destination
       }
 

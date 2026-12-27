@@ -359,3 +359,58 @@ export function applyWireEdit(wires, junctions, edit) {
   for (const j of edit.addJunctions) junctions.push({ ...j, pos: { ...j.pos } })
   recomputeJunctionSources(wires, junctions)
 }
+
+/**
+ * Bring junction records back in line with the wires after a move (drag or arrow-key nudge).
+ * Mutates and returns `junctions`. Only junctions and wire ends the move touched are considered,
+ * so junctions elsewhere in the circuit are left exactly as they were.
+ *
+ * - A junction marks where a wire taps another. One the move left touching fewer than two wires
+ *   (a branch dragged off its trunk carries its dot along) no longer joins anything: drop it.
+ * - With `connectEnds` (Digital wiring), a moved wire end that now lies on another wire, or a
+ *   wire end another wire was moved onto, connects there, as it does in Digital: add the
+ *   junction the engine needs to join the two (ggl.view joins a mid-wire tap only through one).
+ *   Ends on a component port are connected by the port and need none.
+ *
+ * @param {Object} args
+ * @param {Array} args.wires
+ * @param {Array} args.junctions
+ * @param {Iterable<string>} args.movedWireIds  wires whose geometry the move changed
+ * @param {Map<string, string>} args.ports  from buildPortIndex
+ * @param {boolean} [args.connectEnds]
+ */
+export function settleJunctionsAfterMove({ wires, junctions, movedWireIds, ports, connectEnds }) {
+  const moved = new Set(movedWireIds)
+  const live = wires.filter(w => w?.points?.length)
+  const onMovedWire = p => live.some(w => moved.has(w.id) && pointOnPolyline(w.points, p))
+  const touched = (wireId, p) => moved.has(wireId) || onMovedWire(p)
+  const coveringCount = p => live.filter(w => pointOnPolyline(w.points, p)).length
+
+  for (let i = junctions.length - 1; i >= 0; i--) {
+    const j = junctions[i]
+    if (!touched(j.connectedWireId, j.pos)) continue
+    const tap = live.find(w => w.id === j.connectedWireId)
+    if (!tap || !pointOnPolyline(tap.points, j.pos) || coveringCount(j.pos) < 2) {
+      junctions.splice(i, 1)
+    }
+  }
+
+  if (connectEnds) {
+    for (const w of live) {
+      for (const end of [firstPoint(w), lastPoint(w)]) {
+        if (!touched(w.id, end) || ports.has(posKey(end))) continue
+        if (junctions.some(j => samePoint(j.pos, end))) continue
+        const host = wires.findIndex(
+          o => o !== w && o?.points?.length && pointOnPolyline(o.points, end)
+        )
+        if (host === -1) continue
+        junctions.push({
+          pos: { x: end.x, y: end.y },
+          sourceWireIndex: host,
+          connectedWireId: w.id
+        })
+      }
+    }
+  }
+  return recomputeJunctionSources(wires, junctions)
+}

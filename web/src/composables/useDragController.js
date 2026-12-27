@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import { GRID_SIZE } from '../utils/constants'
 import { computeComponentPorts } from '../utils/portGeometry'
 import { pointOnPolyline, stretchWireEndpoint, normalizePolyline } from '../utils/orthogonalRouting'
+import { buildPortIndex, settleJunctionsAfterMove } from '../utils/digitalWiring'
 
 // Grid coordinates are integers at rest; key a moving port / wire endpoint by rounded grid pos.
 const keyOf = (x, y) => `${Math.round(x)},${Math.round(y)}`
@@ -48,10 +49,36 @@ export function useDragController(
   selectedWires,
   snapToGrid,
   wireJunctions,
-  circuitManager = null
+  circuitManager = null,
+  { connectEnds = () => false } = {}
 ) {
   // Dragging state
   const dragging = ref(null)
+
+  // Ids of the wires a move reshaped or translated, from their indices (taken before the move).
+  function idsOfWires(indices) {
+    return indices.map(i => wires.value[i]?.id).filter(Boolean)
+  }
+
+  // After a move has landed, junction dots must match the wires again (see
+  // settleJunctionsAfterMove): drop dots left floating, and in Digital wiring connect moved ends.
+  function settleJunctions(movedWireIds) {
+    if (!wireJunctions?.value || movedWireIds.length === 0) return
+    settleJunctionsAfterMove({
+      wires: wires.value,
+      junctions: wireJunctions.value,
+      movedWireIds,
+      ports: buildPortIndex(components.value, circuitManager),
+      connectEnds: connectEnds()
+    })
+  }
+
+  // Every wire a connected move changes: the classified wires plus branches carried with a tap.
+  function movedWireIdsOf(context) {
+    const indices = context.wires.map(r => r.index)
+    for (const sj of context.stretchJunctions || []) if (sj.branch) indices.push(sj.branch.index)
+    return idsOfWires(indices)
+  }
 
   // ---------------------------------------------------------------------------
   // Connected-move engine (component drag + arrow-key nudge)
@@ -413,6 +440,7 @@ export function useDragController(
     if (context.components.length === 0 && context.wires.length === 0) return false
     applyConnectedMove(context, delta, {})
     finalizeMove(context, { snap: false })
+    settleJunctions(movedWireIdsOf(context))
     return true
   }
 
@@ -615,8 +643,12 @@ export function useDragController(
           const deltaY = snapped.y / GRID_SIZE - dragging.value.wires[0].initialPoints[0].y
           applyRigidLists(deltaX, deltaY)
         }
+        const indices = dragging.value.wires.map(w => w.index)
+        for (const j of dragging.value.junctions) if (j.branch) indices.push(j.branch.index)
+        settleJunctions(idsOfWires(indices))
       } else {
         finalizeMove(dragging.value.context, { snap: true })
+        settleJunctions(movedWireIdsOf(dragging.value.context))
       }
     }
 
