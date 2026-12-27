@@ -1407,7 +1407,9 @@ export function useAppController(circuitManager) {
 
     circuitManager.navigateToCircuit(circuitId)
 
-    if (fileExists) {
+    // Unsaved edits to this circuit live only in memory: re-reading the file would throw them
+    // away (and the undo step the reload leaves would swap between the two versions).
+    if (fileExists && !circuit.hasUnsavedChanges) {
       try {
         const content = await readCircuitFile(projectDir, filename)
         if (content) {

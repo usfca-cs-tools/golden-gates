@@ -115,6 +115,19 @@ describe('useAppController - subcircuit tab behavior', () => {
     expect(markCircuitAsSaved).toHaveBeenCalledWith('circuit_2')
   })
 
+  it('keeps unsaved edits instead of re-reading the file from disk', async () => {
+    const sub = mockCircuitManager.getCircuit('circuit_2')
+    sub.hasUnsavedChanges = true
+
+    await appController.openSubcircuitTab(mockCanvasRef, 'circuit_2')
+
+    expect(navigateToCircuit).toHaveBeenCalledWith('circuit_2')
+    expect(mockReadCircuitFile).not.toHaveBeenCalled()
+    expect(mockCanvasRef.clearCircuit).not.toHaveBeenCalled()
+    expect(sub.components[0].id).toBe('gate1')
+    expect(markCircuitAsSaved).not.toHaveBeenCalled()
+  })
+
   it('opens in-memory tab without reading disk when no .ggc file exists', async () => {
     mockCircuitManager.projectCircuitFiles.value = ['TopLevel.ggc']
 
