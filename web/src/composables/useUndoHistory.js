@@ -75,20 +75,51 @@ export function useUndoHistory(circuitManager) {
   }
 
   /**
+   * What a snapshot looks like for "would restoring it change anything?". Test badges are left out:
+   * pushSnapshot resets them after capturing, so they differ even when nothing was edited.
+   */
+  function contentKey(state) {
+    const components = (state.components || []).map(c =>
+      c.type === 'test' && c.props?.status ? { ...c, props: { ...c.props, status: undefined } } : c
+    )
+    return JSON.stringify([components, state.wires || [], state.wireJunctions || []])
+  }
+
+  /**
+   * Pop snapshots off `from` until one would change its circuit, and return it (or null).
+   *
+   * Skipped: a snapshot whose circuit no longer exists — its tab was closed, or loading a project
+   * replaced every circuit. Splicing an old (often empty) snapshot into whatever circuit is now
+   * active would wipe the current one ("open a project, edit, undo -> whole circuit vanishes").
+   *
+   * Also skipped: a snapshot identical to its circuit as it is now. Snapshots are taken before an
+   * action that may then change nothing (Ctrl+D or Delete with nothing selected, pasting an empty
+   * clipboard, a drag cancelled with Esc or released where it started). Restoring one is a Ctrl+Z
+   * that visibly does nothing; Digital records only real modifications, so skip them.
+   */
+  function popRestorable(from) {
+    const circuits = circuitManager.allCircuits?.value
+    while (from.value.length > 0) {
+      const target = from.value.pop()
+      const circuit = target.tabId
+        ? circuits?.get(target.tabId)
+        : circuitManager.activeCircuit?.value
+      if (!circuit) continue
+      if (contentKey(target) === contentKey(circuit)) continue
+      return target
+    }
+    return null
+  }
+
+  /**
    * Pop `from`, restore it, and push the pre-restore state onto `to` — the shared body of undo
    * (past -> future) and redo (future -> past). Capturing the current state as we go is what
    * makes the two operations invertible.
    */
   function restoreFrom(from, to) {
     coalesceKey = null
-    if (from.value.length === 0) return
-    const target = from.value.pop()
-
-    // A snapshot restores the tab it was captured on. If that circuit no longer exists — its tab
-    // was closed, or loading a project replaced every circuit — skip it. Splicing an old (often
-    // empty) snapshot into whatever circuit is now active would wipe the current one. This is the
-    // guard that stops "open a project, edit, undo -> whole circuit vanishes".
-    if (target.tabId && !circuitManager.allCircuits?.value?.has(target.tabId)) return
+    const target = popRestorable(from)
+    if (!target) return
 
     // Switch to the tab the snapshot was taken on, if different
     if (target.tabId && target.tabId !== circuitManager.activeTabId?.value) {
