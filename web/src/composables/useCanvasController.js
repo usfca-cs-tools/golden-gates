@@ -1,5 +1,7 @@
 import { ref, computed, watch } from 'vue'
 import { useComponentController } from './useComponentController'
+import { useWireStretch } from './useWireStretch'
+import { pieceNear } from '../utils/wireStretch'
 import { useClipboard } from './useClipboard'
 import { GRID_SIZE, gridToPixel, pixelToGrid } from '../utils/constants'
 import {
@@ -61,6 +63,17 @@ export function useCanvasController(
   const { digitalWiring = null, isDigitalWiring = null, isRunning = () => false } = wiringOptions
   const digitalMode = () => !!(digitalWiring && isDigitalWiring?.value)
   const digitalDrawing = () => digitalMode() && digitalWiring.isDrawing.value
+  // Dragging the wire pieces a Legacy-wiring rectangle caught: they move, and the wires out of
+  // the selection stretch to follow (useWireStretch).
+  const wireStretch = useWireStretch({
+    getCircuit: () => activeCircuit.value,
+    circuitManager,
+    selection,
+    pushSnapshot: () => undoCallbacks.pushSnapshot?.(),
+    getTabId: () => circuitManager.activeTabId.value,
+    markModified: tabId => circuitManager.markCircuitAsModified(tabId)
+  })
+  const isStretching = () => wireStretch.isStretching()
   // The ring that marks the pin a wire would end on belongs to the wire being drawn: drop it the
   // moment drawing ends (finished on a pin, Esc, undo), not on the next mouse move.
   watch(
@@ -756,6 +769,11 @@ export function useCanvasController(
       return
     }
 
+    if (isStretching()) {
+      wireStretch.update(pixelToGrid(pos))
+      return
+    }
+
     // Handle dragging. Shift locks the move to the dominant axis (live — checked each move).
     if (isDragging()) {
       // Snapshot the pre-move state on the FIRST move of a drag, not at mousedown. A plain
@@ -775,6 +793,10 @@ export function useCanvasController(
    * Handle mouse up events
    */
   function handleMouseUp() {
+    if (isStretching()) {
+      wireStretch.end()
+      return
+    }
     // End dragging
     if (isDragging()) {
       const wasComponentDrag = !dragAndDrop.dragging.value?.isWireDrag
@@ -803,6 +825,20 @@ export function useCanvasController(
     if (selection.isSelecting.value) {
       selection.endSelection()
     }
+  }
+
+  // Legacy wiring: arrow keys move caught wire pieces the way dragging them does.
+  function stretchNudge(dir, event) {
+    if (!digitalMode() || isRunning() || !selection.selectedWireSegments?.value?.length) {
+      return false
+    }
+    event.preventDefault()
+    const step = event.shiftKey ? 10 : 1
+    if (wireStretch.begin({ x: 0, y: 0 })) {
+      wireStretch.update({ x: dir.x * step, y: dir.y * step })
+      wireStretch.end()
+    }
+    return true
   }
 
   // Stop drawing a wire, in either wiring mode, keeping what is already committed.
@@ -859,7 +895,7 @@ export function useCanvasController(
           event.preventDefault()
           return
         }
-        if (isDragging() || selection.isSelecting?.value) handleMouseUp()
+        if (isDragging() || selection.isSelecting?.value || isStretching()) handleMouseUp()
       }
 
       // Undo / Redo. Shift+Z is Redo (event.key is 'Z' when Shift is held, so lower-case it);
@@ -926,6 +962,7 @@ export function useCanvasController(
         ArrowUp: { x: 0, y: -1 },
         ArrowDown: { x: 0, y: 1 }
       }
+      if (NUDGE[event.key] && !drawingWire.value && stretchNudge(NUDGE[event.key], event)) return
       if (NUDGE[event.key] && !drawingWire.value) {
         const hasSelection =
           selection.selectedComponents.value.size > 0 || selection.selectedWires.value.size > 0
@@ -951,6 +988,8 @@ export function useCanvasController(
         cancelWireDrawing()
       } else if (isDragging()) {
         cancelDrag()
+      } else if (isStretching()) {
+        wireStretch.cancel()
       }
     }
   }
@@ -1153,6 +1192,21 @@ export function useCanvasController(
 
   function handleWireMouseDown(wireIndex, event) {
     notePointerDown(event)
+    // Legacy wiring: pressing on a caught wire piece drags the selection, stretching the wires.
+    if (
+      digitalMode() &&
+      !event.altKey &&
+      (event.button === undefined || event.button === 0) &&
+      !digitalWiring.isDrawing.value &&
+      !isRunning()
+    ) {
+      const at = pixelToGrid(getMousePos(event))
+      if (pieceNear(selection.selectedWireSegments?.value, at) && wireStretch.begin(at)) {
+        event.stopPropagation()
+        event.preventDefault()
+        return
+      }
+    }
     // Skip drag behavior if Alt is held (junction mode)
     if (event.altKey || isJunctionMode.value) {
       return // Let the click handler deal with junction creation
@@ -1221,6 +1275,7 @@ export function useCanvasController(
     handleWindowBlur,
     handleWireClick,
     handleWireMouseDown,
+    isStretching,
     handleContextMenu,
 
     // Component operations

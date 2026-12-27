@@ -24,7 +24,7 @@
   "ui": {
     "toggleSidebar": "Afficher/masquer la barre latérale",
     "digitalWiringLabel": "Câblage hérité",
-    "digitalWiringOff": "Câblage : Golden Gates. Cliquer pour passer au câblage hérité (cliquer pour placer, clic droit ou Échap pour arrêter, cliquer sur l'extrémité d'un fil pour continuer, F pour inverser le coin, tracer un cadre et appuyer sur Suppr pour retirer les morceaux de fil à l'intérieur).",
+    "digitalWiringOff": "Câblage : Golden Gates. Cliquer pour passer au câblage hérité (cliquer pour placer, clic droit ou Échap pour arrêter, cliquer sur l'extrémité d'un fil pour continuer, F pour inverser le coin, tracer un cadre sur des morceaux de fil, puis appuyer sur Suppr pour les retirer ou les faire glisser pour les déplacer).",
     "digitalWiringOn": "Câblage : hérité. Cliquer pour revenir au câblage Golden Gates (cliquer sur une broche pour commencer, cliquer sur le canevas pour ajouter un coin, cliquer sur une broche pour terminer, Alt-clic sur un fil pour en dériver ou y terminer, Échap pour annuler)."
   },
   "sidebar": {

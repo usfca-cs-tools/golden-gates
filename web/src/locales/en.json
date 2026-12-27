@@ -274,7 +274,7 @@
     "toggleInspector": "Toggle Inspector",
     "toggleSidebar": "Toggle Sidebar",
     "digitalWiringLabel": "Legacy wiring",
-    "digitalWiringOff": "Wiring: Golden Gates. Click to switch to Legacy wiring (click to place, right-click or Esc to stop, click a wire end to continue, F to flip the corner, drag a box and press Delete to remove the wire pieces inside).",
+    "digitalWiringOff": "Wiring: Golden Gates. Click to switch to Legacy wiring (click to place, right-click or Esc to stop, click a wire end to continue, F to flip the corner, drag a box over wire pieces, then press Delete to remove them or drag them to move them).",
     "digitalWiringOn": "Wiring: Legacy. Click to switch back to Golden Gates wiring (click a pin to start, click the canvas to add a corner, click a pin to finish, Alt-click a wire to branch from it or end on it, Esc to cancel).",
     "dropFileHere": "Drop .ggc circuit files (or a project folder) here",
     "dropGgcAlert": "Please drop .ggc circuit file(s) or a project folder",

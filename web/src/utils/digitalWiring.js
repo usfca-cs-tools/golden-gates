@@ -633,6 +633,6 @@ export function wiresInRect(wires, junctions, min, max) {
   const whole = new Set(wholeWires)
   const segments = digitalSegments(wires, junctions)
     .filter(s => !whole.has(s.wireIndex) && (inside(s.a) || inside(s.b) || crosses(s)))
-    .map(({ wireId, a, b }) => ({ wireId, a, b }))
+    .map(({ wireId, a, b }) => ({ wireId, a, b, aIn: inside(a), bIn: inside(b) }))
   return { wholeWires, segments }
 }

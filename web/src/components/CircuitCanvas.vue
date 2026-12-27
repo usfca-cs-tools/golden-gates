@@ -612,6 +612,7 @@ export default {
       handleWindowBlur,
       handleWireClick,
       handleWireMouseDown,
+      isStretching,
       handleContextMenu,
       addComponentAtSmartPosition,
       addComponentAtPosition,
@@ -753,7 +754,7 @@ export default {
     // coordinate and the drag (or the selection rectangle) extends into the revealed area.
     let autoScrollFrame = null
     let lastPointer = null // { clientX, clientY, svg }
-    const isManipulating = () => isDragging() || isSelecting.value
+    const isManipulating = () => isDragging() || isSelecting.value || isStretching()
 
     function dragScrollVelocity(clientX, clientY) {
       const sc = scrollContainer.value

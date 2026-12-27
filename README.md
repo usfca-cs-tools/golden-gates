@@ -51,6 +51,7 @@ If you learned on [Digital](https://github.com/hneemann/Digital), turn on **Lega
 1. Ctrl-click (Cmd-click on MacOS) or Shift-click a wire to select it, then drag or delete it as usual. Dragging on empty canvas still selects a box.
 1. Each placed leg is one Undo step.
 1. Drag a box over part of a wire and press `Delete`: only the wire pieces the box touches are removed (a box around a corner takes the two legs that meet there; a small box across the middle of a leg takes just that leg); the rest of the wire stays.
+1. Drag a highlighted piece (or use the arrow keys) to move it: the wires running out of the selection stretch to follow, staying on their pins and keeping their connections. A piece can be pulled up to one grid step from the pin or corner it runs to, never past it. Press `Esc` while dragging to put it back.
 
 ### Running a Simulation
 

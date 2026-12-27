@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { deleteWireSegments, wiresInRect } from '@/utils/digitalWiring'
+import { deleteWireSegments, wiresInRect as wiresInRectWithFlags } from '@/utils/digitalWiring'
+
+// Most cases only care which pieces are caught; the inside-the-box flags are tested on their own.
+const wiresInRect = (...args) => {
+  const r = wiresInRectWithFlags(...args)
+  return { ...r, segments: r.segments.map(({ wireId, a, b }) => ({ wireId, a, b })) }
+}
 
 const P = (x, y) => ({ x, y })
 const wire = (id, pts) => ({
@@ -206,6 +212,16 @@ describe('wiresInRect (Digital rectangle rules)', () => {
       P(12, 7)
     )
     expect(segments).toEqual([{ wireId: 'h', a: P(0, 5), b: P(20, 5) }])
+  })
+
+  it('marks which ends of each caught piece lie inside the box', () => {
+    const { segments } = wiresInRectWithFlags([stair()], [], P(15, 9), P(17, 11))
+    expect(segments).toEqual([
+      { wireId: 'w', a: P(10, 10), b: P(16, 10), aIn: false, bIn: true },
+      { wireId: 'w', a: P(16, 10), b: P(16, 15), aIn: true, bIn: false }
+    ])
+    const crossed = wiresInRectWithFlags([stair()], [], P(12, 9), P(13, 11)).segments
+    expect(crossed).toEqual([{ wireId: 'w', a: P(10, 10), b: P(16, 10), aIn: false, bIn: false }])
   })
 
   it('a box across the middle of one leg catches only that leg', () => {
