@@ -40,9 +40,9 @@ Golden Gates is a schematic circuit design tool intended to support CS 315 - Com
 1. Circuit components must be connected with wires between the output port(s) of one component and the input port(s) of other components.
 1. You can create a junction (a wire whose source is another wire) by using the Option (on MacOS) or Alt (on Windows) key. Hold down that key and click on a wire to form a junction and start drawing the new wire.
 
-### Digital-style wiring
+### Legacy wiring
 
-If you learned on [Digital](https://github.com/hneemann/Digital), turn on **Digital wiring** in the toolbar (top right). It only changes how the mouse draws wires; circuits, files, and simulation are exactly the same. The setting is remembered on this computer.
+If you learned on [Digital](https://github.com/hneemann/Digital), turn on **Legacy wiring** in the toolbar (top right); it works the way Digital does. It only changes how the mouse draws wires; circuits, files, and simulation are exactly the same. The setting is remembered on this computer.
 
 1. Click a pin, an empty spot on the canvas, or a wire to start a wire. Move the mouse: the first direction you move picks which leg of the L-shaped wire comes first. Press `F` to flip it.
 1. Each click places the wire drawn so far and keeps going from that point. Clicking a pin or a wire finishes the wire there (clicking the middle of a wire adds a junction dot).
@@ -50,6 +50,7 @@ If you learned on [Digital](https://github.com/hneemann/Digital), turn on **Digi
 1. Click the loose end of a wire to keep extending it, or click anywhere along a wire to branch off it.
 1. Ctrl-click (Cmd-click on MacOS) or Shift-click a wire to select it, then drag or delete it as usual. Dragging on empty canvas still selects a box.
 1. Each placed leg is one Undo step.
+1. Drag a box over part of a wire and press `Delete`: only the wire pieces with an end inside the box are removed (for example the two legs that meet at a corner); the rest of the wire stays.
 
 ### Running a Simulation
 

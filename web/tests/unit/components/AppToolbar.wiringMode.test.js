@@ -31,7 +31,7 @@ describe('AppToolbar wiring-mode toggle', () => {
     expect(toggle.attributes('aria-pressed')).toBe('false')
   })
 
-  it('switches to Digital wiring and back on click', async () => {
+  it('switches to Legacy wiring and back on click', async () => {
     const wrapper = mountToolbar()
     const toggle = wrapper.find('[data-testid="wiring-mode-toggle"]')
     await toggle.trigger('click')

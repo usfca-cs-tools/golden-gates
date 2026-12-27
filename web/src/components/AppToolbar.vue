@@ -29,7 +29,7 @@
         <i class="pi pi-folder"></i>
         <span class="project-folder-name">{{ projectDisplayName }}</span>
       </div>
-      <!-- Wiring-gesture mode: Golden Gates (default) or Digital-style. Only changes how the
+      <!-- Wiring-gesture mode: Golden Gates (default) or Legacy (Digital-style). Only changes how the
            mouse draws wires; the circuit itself is unchanged. -->
       <Button
         icon="pi pi-share-alt"
@@ -127,7 +127,7 @@ export default {
 
 /* Project folder label (desktop). Matches the All Circuits menu header: brand-colored folder
    icon + name. Long names truncate; the full path is in the hover tooltip. */
-/* Wiring-mode toggle: a quiet text button that takes the brand color while Digital wiring is on */
+/* Wiring-mode toggle: a quiet text button that takes the brand color while Legacy wiring is on */
 .wiring-mode-toggle {
   margin-right: 4px;
   white-space: nowrap;
