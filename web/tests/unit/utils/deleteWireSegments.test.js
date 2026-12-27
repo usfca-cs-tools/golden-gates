@@ -193,7 +193,7 @@ describe('wiresInRect (Digital rectangle rules)', () => {
     expect(segments).toEqual([])
   })
 
-  it('a wire crossing the box with no end inside is not caught', () => {
+  it('a box across the middle of a wire catches that wire', () => {
     const { segments } = wiresInRect(
       [
         wire('h', [
@@ -205,7 +205,35 @@ describe('wiresInRect (Digital rectangle rules)', () => {
       P(8, 3),
       P(12, 7)
     )
+    expect(segments).toEqual([{ wireId: 'h', a: P(0, 5), b: P(20, 5) }])
+  })
+
+  it('a box across the middle of one leg catches only that leg', () => {
+    // Across the 10,10 -> 16,10 leg, between its corners: the other legs stay unselected.
+    const { wholeWires, segments } = wiresInRect([stair()], [], P(12, 9), P(13, 11))
+    expect(wholeWires).toEqual([])
+    expect(segments).toEqual([{ wireId: 'w', a: P(10, 10), b: P(16, 10) }])
+  })
+
+  it('a box next to a wire, not touching it, catches nothing', () => {
+    const { segments } = wiresInRect([stair()], [], P(12, 11), P(13, 13))
     expect(segments).toEqual([])
+  })
+
+  it('a box across a leg split by a T-junction catches only the piece it crosses', () => {
+    const wires = [
+      wire('trunk', [
+        [0, 0],
+        [20, 0]
+      ]),
+      wire('tap', [
+        [10, 0],
+        [10, 8]
+      ])
+    ]
+    const junctions = [{ pos: P(10, 0), sourceWireIndex: 0, connectedWireId: 'tap' }]
+    const { segments } = wiresInRect(wires, junctions, P(14, -1), P(15, 1))
+    expect(segments).toEqual([{ wireId: 'trunk', a: P(10, 0), b: P(20, 0) }])
   })
 
   it('a box around a junction dot catches every piece meeting at it', () => {

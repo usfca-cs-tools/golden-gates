@@ -612,21 +612,27 @@ export function digitalSegments(wires, junctions = []) {
 }
 
 /**
- * What a selection rectangle catches of the wires, by Digital's rules (min/max in grid units,
- * boundary inclusive): a Digital wire is caught when either end lies inside (that is what Delete
- * removes and what Digital highlights), and a whole Golden Gates wire is selected when every point
- * of it lies inside (what copy takes).
+ * What a selection rectangle catches of the wires (min/max in grid units, boundary inclusive).
+ * A whole Golden Gates wire is selected when every point of it lies inside (what copy takes).
+ * Of the other wires, each straight piece is caught when either end lies inside, as in Digital,
+ * or when the box crosses it, so a small box dragged across one piece picks out just that piece.
  * @returns {{ wholeWires: number[], segments: Array<{wireId, a, b}> }} segments of the other wires
  */
 export function wiresInRect(wires, junctions, min, max) {
   const inside = p => min.x <= p.x && p.x <= max.x && min.y <= p.y && p.y <= max.y
+  // Pieces are horizontal or vertical, so the box crosses one when their extents overlap.
+  const crosses = ({ a, b }) =>
+    Math.min(a.x, b.x) <= max.x &&
+    Math.max(a.x, b.x) >= min.x &&
+    Math.min(a.y, b.y) <= max.y &&
+    Math.max(a.y, b.y) >= min.y
   const wholeWires = []
   wires.forEach((w, i) => {
     if (w?.points?.length && w.points.every(inside)) wholeWires.push(i)
   })
   const whole = new Set(wholeWires)
   const segments = digitalSegments(wires, junctions)
-    .filter(s => !whole.has(s.wireIndex) && (inside(s.a) || inside(s.b)))
+    .filter(s => !whole.has(s.wireIndex) && (inside(s.a) || inside(s.b) || crosses(s)))
     .map(({ wireId, a, b }) => ({ wireId, a, b }))
   return { wholeWires, segments }
 }
