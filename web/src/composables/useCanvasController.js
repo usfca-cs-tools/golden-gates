@@ -9,7 +9,8 @@ import {
   nearestPort,
   recomputeJunctionSources,
   deleteWireSegments,
-  detachCutBranches
+  detachCutBranches,
+  pieceAt
 } from '../utils/digitalWiring'
 
 /**
@@ -1170,10 +1171,19 @@ export function useCanvasController(
         // Start drawing a new wire from this junction
         wireManagement.startWireFromJunction(index, junctionPos)
       }
+    } else if (event.metaKey || event.ctrlKey) {
+      // Ctrl/Cmd-click picks out just the piece of wire under the pointer (between corners, dots
+      // and points where another wire meets it), adding it to the selection or taking it out.
+      // The exact pointer position, not rounded to the grid: rounded, a click near a corner or dot
+      // would land on it and could pick the neighbouring piece.
+      const circuit = activeCircuit.value
+      const mouse = getMousePos(event)
+      const at = { x: mouse.x / GRID_SIZE, y: mouse.y / GRID_SIZE }
+      const piece = circuit && pieceAt(circuit.wires, circuit.wireJunctions || [], index, at)
+      selection.toggleWireSegment?.(index, piece)
     } else {
-      // Normal selection behavior with Command/Ctrl for multi-select
-      const isMultiSelect = event.metaKey || event.ctrlKey
-      selection.selectWire(index, isMultiSelect)
+      // A plain click selects the whole wire; Shift-click adds it to the selection or takes it out.
+      selection.selectWire(index, !!event.shiftKey)
     }
     // Stop propagation to prevent canvas click handler
     event.stopPropagation()
@@ -1219,9 +1229,13 @@ export function useCanvasController(
   function handleWireMouseDown(wireIndex, event) {
     notePointerDown(event)
     // Either wiring mode: pressing on a caught wire piece drags the selection, stretching the
-    // wires to follow.
+    // wires to follow. In Golden Gates wiring a Ctrl/Cmd press is a click that picks the piece out
+    // of the selection instead, and a Shift press one that adds the whole wire.
+    const pickingPiece = !digitalMode() && (event.metaKey || event.ctrlKey)
     if (
       !event.altKey &&
+      !pickingPiece &&
+      !(event.shiftKey && !digitalMode()) &&
       !isJunctionMode.value &&
       (event.button === undefined || event.button === 0) &&
       !digitalDrawing() &&
@@ -1236,6 +1250,8 @@ export function useCanvasController(
         return
       }
     }
+    // A Ctrl/Cmd press picks a piece on click; it never drags the whole wire.
+    if (pickingPiece) return
     // Skip drag behavior if Alt is held (junction mode)
     if (event.altKey || isJunctionMode.value) {
       return // Let the click handler deal with junction creation

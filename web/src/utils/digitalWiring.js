@@ -633,6 +633,30 @@ export function digitalSegments(wires, junctions = []) {
 }
 
 /**
+ * The piece of wire `wireIndex` nearest point p (grid units, need not be on the grid): what a
+ * Ctrl/Cmd-click picks out. Pieces are the ones a selection box catches (see digitalSegments).
+ * The piece is returned as if a box had crossed it without enclosing either end, so a drag moves
+ * it as a whole.
+ * @returns {{wireId, a, b, aIn: false, bIn: false} | null}
+ */
+export function pieceAt(wires, junctions, wireIndex, p) {
+  let best = null
+  let bestDist = Infinity
+  for (const s of digitalSegments(wires, junctions)) {
+    if (s.wireIndex !== wireIndex) continue
+    const x = Math.min(Math.max(p.x, Math.min(s.a.x, s.b.x)), Math.max(s.a.x, s.b.x))
+    const y = Math.min(Math.max(p.y, Math.min(s.a.y, s.b.y)), Math.max(s.a.y, s.b.y))
+    const dist = Math.hypot(p.x - x, p.y - y)
+    if (dist < bestDist) {
+      bestDist = dist
+      best = s
+    }
+  }
+  if (!best) return null
+  return { wireId: best.wireId, a: { ...best.a }, b: { ...best.b }, aIn: false, bIn: false }
+}
+
+/**
  * What a selection rectangle catches of the wires (min/max in grid units, boundary inclusive).
  * A whole Golden Gates wire is selected when every point of it lies inside (what copy takes).
  * Of the other wires, each straight piece is caught when either end lies inside, as in Digital,

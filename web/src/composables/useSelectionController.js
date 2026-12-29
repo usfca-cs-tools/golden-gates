@@ -195,6 +195,29 @@ export function useSelectionController(
     }
   }
 
+  /**
+   * Ctrl/Cmd-click on a wire: add just this piece of it to the selection, or take it out if it is
+   * already there. The rest of the selection stays, as with Ctrl/Cmd-click on a component. A wire
+   * selected whole narrows to the clicked piece.
+   * @param {number} wireIndex the wire the piece belongs to
+   * @param {{wireId, a, b}} piece see digitalWiring pieceAt
+   */
+  function toggleWireSegment(wireIndex, piece) {
+    if (!piece) return
+    if (selectedWires.value.has(wireIndex)) {
+      selectedWires.value.delete(wireIndex)
+      selectedWireSegments.value = uniqueSegments([
+        ...selectedWireSegments.value.filter(s => s.wireId !== piece.wireId),
+        piece
+      ])
+      return
+    }
+    const key = segmentKey(piece)
+    const rest = selectedWireSegments.value.filter(s => segmentKey(s) !== key)
+    selectedWireSegments.value =
+      rest.length < selectedWireSegments.value.length ? rest : [...rest, piece]
+  }
+
   // Clear all selections
   function clearSelection() {
     selectedComponents.value.clear()
@@ -301,6 +324,7 @@ export function useSelectionController(
     endSelection,
     selectComponent,
     selectWire,
+    toggleWireSegment,
     clearSelection,
     preservingSelection,
     deleteSelected,
@@ -308,12 +332,17 @@ export function useSelectionController(
   }
 }
 
+// A wire piece's identity, whichever way round its ends were listed.
+function segmentKey(s) {
+  const ends = [`${s.a.x},${s.a.y}`, `${s.b.x},${s.b.y}`].sort().join('|')
+  return `${s.wireId}|${ends}`
+}
+
 // One entry per wire piece, whichever way round its ends were listed.
 function uniqueSegments(segments) {
   const seen = new Set()
   return segments.filter(s => {
-    const ends = [`${s.a.x},${s.a.y}`, `${s.b.x},${s.b.y}`].sort().join('|')
-    const key = `${s.wireId}|${ends}`
+    const key = segmentKey(s)
     if (seen.has(key)) return false
     seen.add(key)
     return true

@@ -126,6 +126,7 @@ import { useCircuitModel } from './composables/useCircuitModel'
 import { useAppController } from './composables/useAppController'
 import { useAutosave } from './composables/useAutosave'
 import { useKeyboardShortcuts } from './composables/useKeyboardShortcuts'
+import { connectWiringModeMenu } from './composables/useWiringMode'
 import { componentRegistry } from './utils/componentRegistry'
 import './styles/themes.css'
 
@@ -813,6 +814,9 @@ export default {
     if (window.electronAPI?.onMenuRunTests) {
       window.electronAPI.onMenuRunTests(() => this.runTests(this.$refs.canvas))
     }
+
+    // Edit → Toggle Legacy Wiring (Electron): flips the wiring mode and keeps its On/Off label.
+    connectWiringModeMenu(window.electronAPI)
 
     // Keep main's one-window-per-folder bookkeeping current (opening a project, Save As).
     if (window.electronAPI?.reportProjectDir) {

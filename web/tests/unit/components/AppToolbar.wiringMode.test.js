@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
 import AppToolbar from '@/components/AppToolbar.vue'
-import { useWiringMode } from '@/composables/useWiringMode'
 
+// The wiring-mode toggle lives in the desktop app's Edit menu (Toggle Legacy Wiring), not in the
+// toolbar.
 const mountToolbar = () =>
   mount(AppToolbar, {
     props: { circuitTabs: [], activeTabId: '', circuitManager: {} },
@@ -11,34 +12,16 @@ const mountToolbar = () =>
       directives: { tooltip: {} },
       stubs: {
         Toolbar: { template: '<div><slot name="start" /><slot name="end" /></div>' },
-        Button: {
-          template: '<button v-bind="$attrs" @click="$emit(\'click\')"><slot /></button>',
-          emits: ['click']
-        },
+        Button: { template: '<button v-bind="$attrs"><slot /></button>' },
         CircuitTabsBar: true
       }
     }
   })
 
-describe('AppToolbar wiring-mode toggle', () => {
-  beforeEach(() => {
-    useWiringMode().setWiringMode('goldengates')
-  })
-
-  it('shows Golden Gates wiring as not pressed by default', () => {
-    const toggle = mountToolbar().find('[data-testid="wiring-mode-toggle"]')
-    expect(toggle.exists()).toBe(true)
-    expect(toggle.attributes('aria-pressed')).toBe('false')
-  })
-
-  it('switches to Legacy wiring and back on click', async () => {
+describe('AppToolbar', () => {
+  it('has no wiring-mode toggle at the top level', () => {
     const wrapper = mountToolbar()
-    const toggle = wrapper.find('[data-testid="wiring-mode-toggle"]')
-    await toggle.trigger('click')
-    expect(useWiringMode().isDigitalWiring.value).toBe(true)
-    expect(toggle.attributes('aria-pressed')).toBe('true')
-    expect(toggle.classes()).toContain('wiring-mode-active')
-    await toggle.trigger('click')
-    expect(useWiringMode().isDigitalWiring.value).toBe(false)
+    expect(wrapper.find('[data-testid="wiring-mode-toggle"]').exists()).toBe(false)
+    expect(wrapper.html()).not.toMatch(/wiring/i)
   })
 })
