@@ -56,7 +56,8 @@
         :class="{
           dragging: isDragging() || isSelecting,
           'wire-drawing': drawingWire,
-          'junction-mode': isJunctionMode
+          'junction-mode': isJunctionMode,
+          'digital-wiring': isDigitalWiring
         }"
         :width="Math.max(canvasWidth * zoom, 10000)"
         :height="Math.max(canvasHeight * zoom, 10000)"
@@ -64,6 +65,7 @@
         @mousedown="onCanvasMouseDown"
         @mousemove="onCanvasMouseMove"
         @mouseup="handleMouseUp"
+        @contextmenu="handleContextMenu"
         @keydown="handleKeyDown"
         @keyup="handleKeyUp"
         tabindex="0"
@@ -86,6 +88,16 @@
             @value-hover="showWireValueTooltip"
             @value-hover-end="hideWireValueTooltip"
           />
+
+          <!-- Wire pieces a selection rectangle caught (Delete removes them, a drag moves them) -->
+          <g class="wire-piece-selection">
+            <Wire
+              v-for="(piece, i) in selectedWireSegments"
+              :key="`piece-${i}`"
+              :points="[piece.a, piece.b]"
+              :selected="true"
+            />
+          </g>
 
           <!-- Wire preview during drawing -->
           <Wire
@@ -219,6 +231,10 @@ import { useSelectionController } from '../composables/useSelectionController'
 import { useDragController } from '../composables/useDragController'
 import { useCanvasController } from '../composables/useCanvasController'
 import { useUndoHistory } from '../composables/useUndoHistory'
+import { useDigitalWiring } from '../composables/useDigitalWiring'
+import { useWiringMode } from '../composables/useWiringMode'
+import { applyWireEdit } from '../utils/digitalWiring'
+import { createEditCoalescer, keepingRunState } from '../utils/componentEdit'
 
 export default {
   name: 'CircuitCanvas',
@@ -285,6 +301,8 @@ export default {
 
     // Undo history — snapshot-based, max 50 entries
     const undoHistory = useUndoHistory(props.circuitManager)
+    // Groups inspector keystrokes into undo steps (see updateComponent).
+    const inspectorEdits = createEditCoalescer()
 
     // Canvas operations
     const {
@@ -367,8 +385,15 @@ export default {
     const updateComponent = (component, options = {}) => {
       // Transient simulation writebacks shouldn't churn autosave (or mark dirty — see
       // updateComponentInCircuit): they carry no change worth persisting or restoring.
-      if (!options.transient && props.autosave) {
-        props.autosave.immediateAutosave()
+      if (!options.transient) {
+        // An inspector edit is an undo step; keystrokes in one field fold into one step.
+        const before = components.value.find(c => c.id === component.id)
+        const coalesceKey = inspectorEdits.keyFor(before, component, {
+          isRunning: props.isRunning,
+          undoable: options.undoable !== false
+        })
+        if (coalesceKey) undoHistory.pushSnapshot({ coalesceKey })
+        if (props.autosave) props.autosave.immediateAutosave()
       }
       return updateComponentBase(component, options)
     }
@@ -432,7 +457,10 @@ export default {
             circuit.wireJunctions.splice(index, 1)
             props.circuitManager.markCircuitAsModified(props.circuitManager.activeTabId.value)
           }
-        }
+        },
+        // A wire joined to partly deleted wires (or drawn from a wire's loose end) is stored the
+        // way Legacy wiring stores its legs: merged into the wires it continues.
+        applyEdit: edit => applyWireEdits([edit])
       },
       props.circuitManager
     )
@@ -468,10 +496,13 @@ export default {
           circuit.wires.splice(index, 1)
           props.circuitManager.markCircuitAsModified(props.circuitManager.activeTabId.value)
         }
-      }
+      },
+      // The rectangle catches wire pieces (see wiresInRect), split at the junction dots.
+      { getJunctions: () => wireJunctions.value }
     )
     const {
       selectedComponents,
+      selectedWireSegments,
       isSelecting,
       selectionRect,
       startSelection,
@@ -495,10 +526,66 @@ export default {
       selection.selectedWires,
       snapToGrid,
       wireJunctions,
-      props.circuitManager // needed so schematic-component (subcircuit) ports resolve for connected drag
+      props.circuitManager, // needed so schematic-component (subcircuit) ports resolve for connected drag
+      // Digital wiring connects a wire end moved onto another wire, as Digital does.
+      { connectEnds: () => isDigitalWiring.value }
     )
     const { dragging, startDrag, startWireDrag, updateDrag, endDrag, nudgeSelection, isDragging } =
       dragAndDrop
+
+    // Undo/redo replace the wire list wholesale; wires are selected by index, so carry the
+    // selection across by id, or Delete right after an undo could remove a different wire.
+    // Undo/redo keep the selection on the same items and, while the circuit runs, what the run
+    // has written onto the circuit: Input values, Output readings (see keepingRunState).
+    const runState = { getComponents: () => components.value, getWires: () => wires.value }
+    const restoring = step => () =>
+      selection.preservingSelection(() =>
+        props.isRunning ? keepingRunState(runState, step) : step()
+      )
+    // While running, a step that differs only in run state changes nothing: skip it too.
+    const runOptions = () => ({ ignoreRunState: !!props.isRunning })
+    const undoKeepingSelection = restoring(() => undoHistory.undo(runOptions()))
+    const redoKeepingSelection = restoring(() => undoHistory.redo(runOptions()))
+
+    // Digital-style wiring (toolbar toggle). Each click is one undo step: snapshot, then
+    // merge/append the wire(s) and junctions in the active circuit's model in one go.
+    const { isDigitalWiring } = useWiringMode()
+    const digitalWiring = useDigitalWiring({
+      wireManagement,
+      getWires: () => wires.value,
+      getJunctions: () => wireJunctions.value,
+      getComponents: () => components.value,
+      circuitManager: props.circuitManager,
+      applyEdit: applyWireEdits
+    })
+    // Store edits from commitDigitalWire (in either wiring mode) as one undo step.
+    function applyWireEdits(edits) {
+      const circuit = props.circuitManager.getCircuit(props.circuitManager.activeTabId.value)
+      if (!circuit?.wires) return
+      undoHistory.pushSnapshot()
+      if (props.autosave) {
+        props.autosave.immediateAutosave()
+      }
+      if (!circuit.wireJunctions) circuit.wireJunctions = []
+      // Merging removes wires, which shifts every later wire's index; selection is by index.
+      if (edits.some(edit => edit.removeIds.length)) selection.clearSelection()
+      edits.forEach(edit => applyWireEdit(circuit.wires, circuit.wireJunctions, edit))
+      props.circuitManager.markCircuitAsModified(props.circuitManager.activeTabId.value)
+    }
+    // Switching modes, or tabs, mid-draw ends the drawing (Digital keeps the legs already placed).
+    watch(isDigitalWiring, () => {
+      if (drawingWire.value) cancelWireDrawing()
+      // Caught wire pieces from the other mode's last rectangle are dropped with the switch.
+      selectedWireSegments.value = []
+    })
+    watch(
+      () => props.circuitManager.activeTabId.value,
+      () => {
+        // A wire being drawn holds its start pin's coordinates on the tab it began on.
+        if (digitalWiring.isDrawing.value) digitalWiring.stop()
+        if (drawingWire.value) cancelWireDrawing()
+      }
+    )
 
     // Canvas interactions (controller layer) - must come after selection and dragAndDrop
     const canvasInteractions = useCanvasController(
@@ -509,9 +596,11 @@ export default {
       dragAndDrop,
       {
         pushSnapshot: () => undoHistory.pushSnapshot(),
-        undo: () => undoHistory.undo(),
-        redo: () => undoHistory.redo()
-      }
+        undo: undoKeepingSelection,
+        redo: redoKeepingSelection
+      },
+      { digitalWiring, isDigitalWiring, isRunning: () => props.isRunning },
+      { isPlacing: () => placement !== null }
     )
 
     const {
@@ -528,6 +617,8 @@ export default {
       handleWindowBlur,
       handleWireClick,
       handleWireMouseDown,
+      isStretching,
+      handleContextMenu,
       addComponentAtSmartPosition,
       addComponentAtPosition,
       getComponentDimensions
@@ -668,7 +759,7 @@ export default {
     // coordinate and the drag (or the selection rectangle) extends into the revealed area.
     let autoScrollFrame = null
     let lastPointer = null // { clientX, clientY, svg }
-    const isManipulating = () => isDragging() || isSelecting.value
+    const isManipulating = () => isDragging() || isSelecting.value || isStretching()
 
     function dragScrollVelocity(clientX, clientY) {
       const sc = scrollContainer.value
@@ -742,8 +833,22 @@ export default {
       window.addEventListener('keydown', handleGlobalKeyDown)
       window.addEventListener('keyup', handleGlobalKeyUp)
       window.addEventListener('blur', handleWindowBlur)
+      // The canvas only hears a mouse-up over itself. Released anywhere else (the sidebar, the
+      // tab bar, outside the window), a drag or rubber band would stay open and keep following the
+      // pointer with no button held; end it wherever the button comes up, as Digital does.
+      const handleGlobalMouseUp = event => {
+        if (!isManipulating()) return
+        handleMouseUp()
+        stopAutoScroll()
+        // Ending a rubber band flags the click that follows the release so it doesn't deselect
+        // what was just selected. Released off the canvas, that click never reaches it: clear the
+        // flag, or it would swallow the user's next real click on the canvas.
+        if (!canvasSvg.value?.contains(event.target)) checkAndClearJustFinished()
+      }
+      window.addEventListener('mouseup', handleGlobalMouseUp)
 
       onUnmounted(() => {
+        window.removeEventListener('mouseup', handleGlobalMouseUp)
         window.removeEventListener('keydown', handleGlobalKeyDown)
         window.removeEventListener('keyup', handleGlobalKeyUp)
         window.removeEventListener('blur', handleWindowBlur)
@@ -814,6 +919,9 @@ export default {
     watch(
       [selectedComponents, selection.selectedWires],
       () => {
+        // Moving on to something else ends a run of inspector keystrokes (see updateComponent).
+        inspectorEdits.end()
+        undoHistory.endCoalescing()
         emit('selectionChanged', {
           components: selectedComponents.value,
           wires: selection.selectedWires.value
@@ -1064,6 +1172,7 @@ export default {
       components,
       wires,
       selectedComponents,
+      selectedWireSegments,
       selectedWires: selection.selectedWires,
       isSelecting,
       selectionRect,
@@ -1106,6 +1215,8 @@ export default {
       handleEditSubcircuit,
       handleWireClick,
       handleWireMouseDown,
+      handleContextMenu,
+      isDigitalWiring,
       addComponentAtSmartPosition: insertComponentInView,
       beginPlacement,
       placeAt,
@@ -1127,8 +1238,8 @@ export default {
       navigateToCircuit,
 
       // Undo / redo
-      undo: () => undoHistory.undo(),
-      redo: () => undoHistory.redo(),
+      undo: undoKeepingSelection,
+      redo: redoKeepingSelection,
       resetUndoHistory: () => undoHistory.clear()
     }
   }
@@ -1192,6 +1303,11 @@ export default {
 
 .circuit-canvas.dragging {
   cursor: move;
+}
+
+/* Digital wiring: empty canvas is a wire-drawing surface, as in Digital */
+.circuit-canvas.digital-wiring:not(.dragging) {
+  cursor: crosshair;
 }
 
 /* Prevent text selection globally when dragging or selecting */

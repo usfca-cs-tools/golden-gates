@@ -234,7 +234,7 @@
             :dataBits="prop.dataBits ?? getPropValue('dataBits', 8)"
             :editable="prop.editable !== false"
             :fixedColumns="prop.columns ? (expanded ? prop.columns.expanded : prop.columns.collapsed) : 0"
-            @update:modelValue="updateProp(prop.name, $event)"
+            @update:modelValue="(value, meta) => updateProp(prop.name, value, meta)"
             :fetchMarks="fetchMarks"
           />
 
@@ -456,16 +456,19 @@ export default {
       })
     },
 
-    updateProp(propName, value) {
+    // `meta` ({ undoable: false }) marks an update the field made by itself, not the user.
+    updateProp(propName, value, meta) {
       if (!this.component) return
 
-      this.$emit('update:component', {
+      const updated = {
         ...this.component,
         props: {
           ...this.component.props,
           [propName]: value
         }
-      })
+      }
+      if (meta) this.$emit('update:component', updated, meta)
+      else this.$emit('update:component', updated)
     },
 
     updateMultipleProps(updates) {

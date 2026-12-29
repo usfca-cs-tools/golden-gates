@@ -172,135 +172,109 @@ describe('useSelectionController - Rubber-band Selection Fix', () => {
     })
   })
 
-  describe('Wire selection - Visual Center Based', () => {
-    it('should select wires based on their visual center (midpoint)', () => {
-      // Wire 1: from (1,1) to (3,1) - center at (2,1) = (40,20) pixels
-      // Wire 2: from (5,5) to (7,5) - center at (6,5) = (120,100) pixels
+  describe('Wire selection - whole wires and caught pieces', () => {
+    const pieces = c => c.selectedWireSegments.value.map(({ wireId, a, b }) => ({ wireId, a, b }))
 
-      // Start selection that includes wire 1's center but not wire 2's center
+    it('selects a wire whole when all of it is inside the box', () => {
+      // Wire 1: (1,1)-(3,1) = (20,20)-(60,20) px; wire 2: (5,5)-(7,5), outside.
       selectionController.startSelection({ x: 20, y: 10 }, true)
       selectionController.updateSelectionEnd({ x: 60, y: 30 })
 
-      // Only wire 1 should be selected (its center at (40,20) is in rectangle 20,10 to 60,30)
       expect(selectionController.selectedWires.value.size).toBe(1)
       expect(selectionController.selectedWires.value.has(0)).toBe(true)
       expect(selectionController.selectedWires.value.has(1)).toBe(false)
+      expect(selectionController.selectedWireSegments.value).toEqual([])
     })
 
-    it('should deselect wires when their center leaves the rubber-band area', () => {
-      // Start selection to include both wire centers
+    it('deselects a wire when the box shrinks off it', () => {
       selectionController.startSelection({ x: 0, y: 0 }, true)
       selectionController.updateSelectionEnd({ x: 200, y: 200 })
-
-      // Both wires should be selected
       expect(selectionController.selectedWires.value.size).toBe(2)
 
-      // Shrink to only include wire 1's center (40,20) but not wire 2's center (120,100)
       selectionController.updateSelectionEnd({ x: 80, y: 80 })
 
-      // Only first wire should be selected
       expect(selectionController.selectedWires.value.size).toBe(1)
       expect(selectionController.selectedWires.value.has(0)).toBe(true)
       expect(selectionController.selectedWires.value.has(1)).toBe(false)
     })
 
-    it('should select wire when rubber-band crosses its center, not just endpoints', () => {
-      // Wire 1: from (1,1) to (3,1) - center at (2,1) = (40,20) pixels
-      // Create a small selection rectangle that covers the center but not the endpoints
-
+    it('catches the piece a small box crosses, without selecting the wire whole', () => {
       selectionController.startSelection({ x: 35, y: 15 }, true)
       selectionController.updateSelectionEnd({ x: 45, y: 25 })
 
-      // Wire should be selected because its center (40,20) is within the rectangle
-      expect(selectionController.selectedWires.value.size).toBe(1)
-      expect(selectionController.selectedWires.value.has(0)).toBe(true)
+      expect(selectionController.selectedWires.value.size).toBe(0)
+      expect(pieces(selectionController)).toEqual([
+        { wireId: 'wire1', a: { x: 1, y: 1 }, b: { x: 3, y: 1 } }
+      ])
     })
 
-    it('should not select wire when rubber-band misses its center', () => {
-      // Wire 1: from (1,1) to (3,1) - center at (2,1) = (40,20) pixels
-      // Create selection that covers the endpoints but misses the center
-
+    it('catches the piece one of whose ends is inside the box', () => {
       selectionController.startSelection({ x: 10, y: 10 }, true)
       selectionController.updateSelectionEnd({ x: 35, y: 30 })
 
-      // Wire should NOT be selected because center (40,20) is outside rectangle
       expect(selectionController.selectedWires.value.size).toBe(0)
-    })
-
-    it('should handle diagonal wires correctly', () => {
-      // Add a diagonal wire for testing
-      const diagonalWires = ref([
-        {
-          id: 'wire1',
-          points: [
-            { x: 0, y: 0 },
-            { x: 4, y: 4 }
-          ]
-        } // Center at (2,2) = (40,40)
+      expect(pieces(selectionController)).toEqual([
+        { wireId: 'wire1', a: { x: 1, y: 1 }, b: { x: 3, y: 1 } }
       ])
-
-      const diagonalController = useSelectionController(components, diagonalWires)
-
-      // Select around the center of the diagonal wire
-      diagonalController.startSelection({ x: 30, y: 30 }, true)
-      diagonalController.updateSelectionEnd({ x: 50, y: 50 })
-
-      // Diagonal wire should be selected
-      expect(diagonalController.selectedWires.value.size).toBe(1)
-      expect(diagonalController.selectedWires.value.has(0)).toBe(true)
     })
 
-    it('should work with multi-segment wires (using first and last points)', () => {
-      // Wire with multiple segments - selection is based on first and last points only
+    it('catches only the leg of a multi-segment wire that the box touches', () => {
       const multiSegmentWires = ref([
         {
           id: 'wire1',
           points: [
-            { x: 0, y: 0 }, // First point
-            { x: 2, y: 0 }, // Middle point (not used for center calculation)
-            { x: 2, y: 2 }, // Middle point (not used for center calculation)
-            { x: 4, y: 2 } // Last point
+            { x: 0, y: 0 },
+            { x: 2, y: 0 },
+            { x: 2, y: 2 },
+            { x: 4, y: 2 }
           ]
         }
       ])
-      // Center between first (0,0) and last (4,2) = (2,1) = (40,20) pixels
-
       const multiController = useSelectionController(components, multiSegmentWires)
 
-      // Select around the calculated center
+      // Grid (1.5..2.5, 0.5..1.5): only the vertical leg x = 2 runs through it.
       multiController.startSelection({ x: 30, y: 10 }, true)
       multiController.updateSelectionEnd({ x: 50, y: 30 })
 
-      // Wire should be selected based on center of first and last points
-      expect(multiController.selectedWires.value.size).toBe(1)
-      expect(multiController.selectedWires.value.has(0)).toBe(true)
+      expect(multiController.selectedWires.value.size).toBe(0)
+      expect(pieces(multiController)).toEqual([
+        { wireId: 'wire1', a: { x: 2, y: 0 }, b: { x: 2, y: 2 } }
+      ])
     })
 
-    it('should be consistent with component selection behavior', () => {
-      // Test that both components and wires use center-based selection
-
-      // Position elements so their centers are close together:
-      // Component at (2,2) with center at (40,40)
-      // Wire from (1,1) to (3,3) with center at (2,2) = (40,40)
+    it('selects components by their center alongside the wire pieces it catches', () => {
       const mixedWires = ref([
         {
           id: 'wire1',
           points: [
-            { x: 1, y: 1 },
-            { x: 3, y: 3 }
+            { x: 1, y: 2 },
+            { x: 3, y: 2 }
           ]
         }
       ])
-
       const mixedController = useSelectionController(components, mixedWires)
 
-      // Select a small area around (40,40)
       mixedController.startSelection({ x: 35, y: 35 }, true)
       mixedController.updateSelectionEnd({ x: 45, y: 45 })
 
-      // Both the component at (2,2) and wire with center at (2,2) should be selected
       expect(mixedController.selectedComponents.value.has('comp1')).toBe(true) // comp1 is at (2,2)
-      expect(mixedController.selectedWires.value.has(0)).toBe(true)
+      expect(pieces(mixedController)).toEqual([
+        { wireId: 'wire1', a: { x: 1, y: 2 }, b: { x: 3, y: 2 } }
+      ])
+    })
+
+    it('adds caught pieces to the earlier selection when multi-selecting', () => {
+      selectionController.startSelection({ x: 35, y: 15 }, true)
+      selectionController.updateSelectionEnd({ x: 45, y: 25 })
+      selectionController.endSelection()
+
+      selectionController.startSelection({ x: 115, y: 95 }, false)
+      selectionController.updateSelectionEnd({ x: 125, y: 105 })
+
+      expect(pieces(selectionController)).toEqual([
+        { wireId: 'wire1', a: { x: 1, y: 1 }, b: { x: 3, y: 1 } },
+        { wireId: 'wire2', a: { x: 5, y: 5 }, b: { x: 7, y: 5 } }
+      ])
     })
   })
 

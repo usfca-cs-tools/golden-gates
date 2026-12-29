@@ -53,6 +53,15 @@
   stroke: var(--color-wire); /* Use theme color for low (0) */
 }
 
+/* Wire pieces caught by a Digital-style selection rectangle are drawn over their wires; clicks
+   go through to the wire itself. */
+/* Highlight only: clicks go through to the real wire underneath (Wire.vue's own rule would
+   otherwise make the overlay catch them). */
+.wire-piece-selection,
+.wire-piece-selection * {
+  pointer-events: none !important;
+}
+
 /* Selected wires always show blue, regardless of state */
 .wire.selected {
   stroke: var(--color-component-selected-stroke); /* Blue for selected */
@@ -137,6 +146,12 @@
 /* Junction creation mode - visual feedback */
 .junction-mode {
   /* Canvas-level styles for junction mode */
+}
+
+/* With Alt held, the wire being drawn must not intercept the click either: its preview runs to
+   the mouse, so it lies on top of a wire it is drawn along, such as one continued from its end */
+.junction-mode .wire.preview {
+  pointer-events: none !important;
 }
 
 /* Junction preview should not intercept events - let clicks pass through to wire */

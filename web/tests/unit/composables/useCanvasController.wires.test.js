@@ -193,10 +193,11 @@ describe('useCanvasController - Wire Operations', () => {
       expect(mockEvent.stopPropagation).toHaveBeenCalled()
     })
 
-    it('should handle wire click with multi-select modifier', () => {
+    it('should add the whole wire to the selection on Shift-click', () => {
       const mockEvent = {
-        metaKey: true,
+        metaKey: false,
         ctrlKey: false,
+        shiftKey: true,
         altKey: false,
         stopPropagation: vi.fn()
       }
@@ -204,6 +205,22 @@ describe('useCanvasController - Wire Operations', () => {
       canvasController.handleWireClick(0, mockEvent)
 
       expect(mockSelection.selectWire).toHaveBeenCalledWith(0, true)
+    })
+
+    it('should pick just a piece of the wire on Cmd/Ctrl-click, not the whole wire', () => {
+      mockSelection.toggleWireSegment = vi.fn()
+      for (const mods of [{ metaKey: true }, { ctrlKey: true }]) {
+        canvasController.handleWireClick(0, {
+          metaKey: false,
+          ctrlKey: false,
+          altKey: false,
+          stopPropagation: vi.fn(),
+          ...mods
+        })
+      }
+
+      expect(mockSelection.selectWire).not.toHaveBeenCalled()
+      expect(mockSelection.toggleWireSegment).toHaveBeenCalledTimes(2)
     })
 
     it('should handle junction creation on wire click with Alt key', () => {

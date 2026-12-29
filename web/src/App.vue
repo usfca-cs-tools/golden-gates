@@ -126,6 +126,7 @@ import { useCircuitModel } from './composables/useCircuitModel'
 import { useAppController } from './composables/useAppController'
 import { useAutosave } from './composables/useAutosave'
 import { useKeyboardShortcuts } from './composables/useKeyboardShortcuts'
+import { connectWiringModeMenu } from './composables/useWiringMode'
 import { componentRegistry } from './utils/componentRegistry'
 import './styles/themes.css'
 
@@ -420,7 +421,7 @@ export default {
       this.$refs.canvas?.focusCanvas?.()
     },
 
-    updateComponent(updatedComponent) {
+    updateComponent(updatedComponent, meta) {
       if (this.$refs.canvas) {
         // Capture the pre-update value to detect an actual change below. (Wires are
         // independent geometry: a component's ports moving does not drag attached
@@ -428,7 +429,7 @@ export default {
         // from wire/port coordinates at run time.)
         const oldComponent = this.$refs.canvas.components.find(c => c.id === updatedComponent.id)
 
-        this.$refs.canvas.updateComponent(updatedComponent)
+        this.$refs.canvas.updateComponent(updatedComponent, { undoable: meta?.undoable !== false })
 
         // If simulation is running and this is an input with a changed value, update Python
         if (
@@ -658,6 +659,10 @@ export default {
           // Clear the canvas if it exists
           if (this.$refs.canvas) {
             this.$refs.canvas.clearCircuit()
+            // Every circuit is gone, as after loading a project. A fresh circuit can reuse an old
+            // id ("Circuit1"), so leftover snapshots would pass undo's dead-tab guard and paste
+            // cleared content into it.
+            this.$refs.canvas.resetUndoHistory()
           }
 
           // Force a refresh of the selected circuit
@@ -809,6 +814,9 @@ export default {
     if (window.electronAPI?.onMenuRunTests) {
       window.electronAPI.onMenuRunTests(() => this.runTests(this.$refs.canvas))
     }
+
+    // Edit → Toggle Legacy Wiring (Electron): flips the wiring mode and keeps its On/Off label.
+    connectWiringModeMenu(window.electronAPI)
 
     // Keep main's one-window-per-folder bookkeeping current (opening a project, Save As).
     if (window.electronAPI?.reportProjectDir) {

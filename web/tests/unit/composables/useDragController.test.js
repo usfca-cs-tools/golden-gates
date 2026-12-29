@@ -412,6 +412,61 @@ describe('useDragController - connected drag (wires follow ports)', () => {
     expect(dragController.isDragging()).toBe(false)
   })
 
+  it('a selected dangling wire moves with its component instead of stretching', () => {
+    // Digital-style stub off A's output, free end at (3,6); selected together with A
+    wires.value.push({
+      id: 'stub',
+      points: [
+        { x: 3, y: 2 },
+        { x: 3, y: 6 }
+      ],
+      startConnection: { pos: { x: 3, y: 2 } },
+      endConnection: { pos: { x: 3, y: 6 } }
+    })
+    selectedComponents.value.add('A')
+    selectedWires.value.add(1)
+    dragController.nudgeSelection({ x: 1, y: 0 })
+    expect(wires.value[1].points).toEqual([
+      { x: 4, y: 2 },
+      { x: 4, y: 6 }
+    ])
+  })
+
+  it('a selected wire whose far end is on a stationary pin still stretches', () => {
+    selectedComponents.value.add('A')
+    selectedWires.value.add(0)
+    dragController.nudgeSelection({ x: 0, y: 1 })
+    const pts = wires.value[0].points
+    expect(pts[pts.length - 1]).toEqual({ x: 10, y: 2 }) // B's pin stays put
+    expect(pts[0]).toEqual({ x: 3, y: 3 })
+  })
+
+  it('a selected dangling wire whose free end joins an unselected wire still stretches', () => {
+    wires.value.push({
+      id: 'stub',
+      points: [
+        { x: 3, y: 2 },
+        { x: 3, y: 6 }
+      ],
+      startConnection: { pos: { x: 3, y: 2 } },
+      endConnection: { pos: { x: 3, y: 6 } }
+    })
+    wires.value.push({
+      id: 'onward',
+      points: [
+        { x: 3, y: 6 },
+        { x: 9, y: 6 }
+      ],
+      startConnection: { pos: { x: 3, y: 6 } },
+      endConnection: { pos: { x: 9, y: 6 } }
+    })
+    selectedComponents.value.add('A')
+    selectedWires.value.add(1)
+    dragController.nudgeSelection({ x: 1, y: 0 })
+    const pts = wires.value[1].points
+    expect(pts[pts.length - 1]).toEqual({ x: 3, y: 6 }) // stays joined to 'onward'
+  })
+
   it('an unrelated, unselected wire is untouched', () => {
     wires.value.push({
       id: 'other',

@@ -1,17 +1,24 @@
 import { ref, computed } from 'vue'
 import { componentRegistry } from '../utils/componentRegistry'
 import { GRID_SIZE } from '../utils/constants'
+import { wiresInRect as digitalWiresInRect } from '../utils/digitalWiring'
 
 export function useSelectionController(
   components,
   wires,
   onWiresDeleted = null,
   onComponentsDeleted = null,
-  onWireDelete = null
+  onWireDelete = null,
+  // getJunctions: () => Array — the junction dots, which split wires into pieces.
+  { getJunctions = () => [] } = {}
 ) {
   // Selection state
   const selectedComponents = ref(new Set())
   const selectedWires = ref(new Set())
+  // Parts of wires a selection rectangle caught (see digitalWiring wiresInRect), as
+  // { wireId, a, b } grid-unit end points: Delete removes just these pieces. Kept by position, not
+  // by index, so a piece that has since changed simply no longer matches anything.
+  const selectedWireSegments = ref([])
 
   // Rubber-band selection state
   const isSelecting = ref(false)
@@ -48,12 +55,14 @@ export function useSelectionController(
     if (clearExisting) {
       selectedComponents.value.clear()
       selectedWires.value.clear()
+      selectedWireSegments.value = []
       selectionSnapshot.value = null
     } else {
       // In multi-select mode, capture current selection as snapshot
       selectionSnapshot.value = {
         components: new Set(selectedComponents.value),
-        wires: new Set(selectedWires.value)
+        wires: new Set(selectedWires.value),
+        segments: [...selectedWireSegments.value]
       }
     }
   }
@@ -121,27 +130,17 @@ export function useSelectionController(
 
     // Find wires currently within the selection rectangle
     const wiresInRect = new Set()
-    wires.value.forEach((wire, index) => {
-      const firstPoint = wire.points[0]
-      const lastPoint = wire.points[wire.points.length - 1]
-
-      // Calculate the visual center (midpoint) of the wire
-      const centerX = (firstPoint.x + lastPoint.x) / 2
-      const centerY = (firstPoint.y + lastPoint.y) / 2
-
-      // Convert wire center from grid units to pixels for comparison with selection rectangle
-      const centerPixels = { x: centerX * GRID_SIZE, y: centerY * GRID_SIZE }
-
-      // Check if the wire's visual center is within the selection rectangle
-      if (
-        centerPixels.x >= rect.x &&
-        centerPixels.x <= rect.x + rect.width &&
-        centerPixels.y >= rect.y &&
-        centerPixels.y <= rect.y + rect.height
-      ) {
-        wiresInRect.add(index)
-      }
-    })
+    // In both wiring modes a wire is selected whole only when all of it is inside; of the other
+    // wires, the box catches the pieces it touches (see digitalWiring wiresInRect), so Delete or a
+    // drag acts on just those pieces.
+    const caught = digitalWiresInRect(
+      wires.value,
+      getJunctions() || [],
+      { x: rect.x / GRID_SIZE, y: rect.y / GRID_SIZE },
+      { x: (rect.x + rect.width) / GRID_SIZE, y: (rect.y + rect.height) / GRID_SIZE }
+    )
+    caught.wholeWires.forEach(index => wiresInRect.add(index))
+    const segmentsInRect = caught.segments
 
     if (isMultiSelectMode.value && selectionSnapshot.value) {
       // Multi-select mode: combine previous selection with current rectangle selection
@@ -154,10 +153,15 @@ export function useSelectionController(
 
       selectedComponents.value = newSelectedComponents
       selectedWires.value = newSelectedWires
+      selectedWireSegments.value = uniqueSegments([
+        ...(selectionSnapshot.value.segments || []),
+        ...segmentsInRect
+      ])
     } else {
       // Single-select mode: selection is exactly what's in the rectangle
       selectedComponents.value = componentsInRect
       selectedWires.value = wiresInRect
+      selectedWireSegments.value = segmentsInRect
     }
   }
 
@@ -166,6 +170,7 @@ export function useSelectionController(
     if (!isMultiSelect) {
       selectedComponents.value.clear()
       selectedWires.value.clear()
+      selectedWireSegments.value = []
     }
 
     if (selectedComponents.value.has(componentId)) {
@@ -180,6 +185,7 @@ export function useSelectionController(
     if (!isMultiSelect) {
       selectedComponents.value.clear()
       selectedWires.value.clear()
+      selectedWireSegments.value = []
     }
 
     if (selectedWires.value.has(wireIndex)) {
@@ -189,10 +195,76 @@ export function useSelectionController(
     }
   }
 
+  /**
+   * Ctrl/Cmd-click on a wire: add just this piece of it to the selection, or take it out if it is
+   * already there. The rest of the selection stays, as with Ctrl/Cmd-click on a component. A wire
+   * selected whole narrows to the clicked piece.
+   * @param {number} wireIndex the wire the piece belongs to
+   * @param {{wireId, a, b}} piece see digitalWiring pieceAt
+   */
+  function toggleWireSegment(wireIndex, piece) {
+    if (!piece) return
+    if (selectedWires.value.has(wireIndex)) {
+      selectedWires.value.delete(wireIndex)
+      selectedWireSegments.value = uniqueSegments([
+        ...selectedWireSegments.value.filter(s => s.wireId !== piece.wireId),
+        piece
+      ])
+      return
+    }
+    const key = segmentKey(piece)
+    const rest = selectedWireSegments.value.filter(s => segmentKey(s) !== key)
+    selectedWireSegments.value =
+      rest.length < selectedWireSegments.value.length ? rest : [...rest, piece]
+  }
+
   // Clear all selections
   function clearSelection() {
     selectedComponents.value.clear()
     selectedWires.value.clear()
+    selectedWireSegments.value = []
+  }
+
+  // Index of every wire whose id is unique in the list. A wire with no id, or one sharing its id,
+  // can't be told apart from another after the list is replaced, so it isn't in the map.
+  function uniqueWireIndexById() {
+    const indexById = new Map()
+    const repeated = new Set()
+    wires.value.forEach((wire, index) => {
+      const id = wire?.id
+      if (id == null) return
+      if (indexById.has(id)) repeated.add(id)
+      else indexById.set(id, index)
+    })
+    repeated.forEach(id => indexById.delete(id))
+    return indexById
+  }
+
+  /**
+   * Run `replaceCircuit` (undo, redo: anything that swaps the wire list wholesale) and carry the
+   * selection across by identity. Wires are selected by index, so without this a selected index
+   * would name whichever wire now sits there, and Delete would remove it. Wires and components
+   * that no longer exist, or whose wire id is missing or not unique, drop out of the selection.
+   */
+  function preservingSelection(replaceCircuit) {
+    const indexBefore = uniqueWireIndexById()
+    const wireIds = []
+    for (const [id, index] of indexBefore) {
+      if (selectedWires.value.has(index)) wireIds.push(id)
+    }
+    const componentIds = [...selectedComponents.value]
+
+    const result = replaceCircuit()
+
+    const indexAfter = uniqueWireIndexById()
+    const liveComponentIds = new Set(components.value.map(component => component.id))
+    selectedWires.value = new Set(
+      wireIds.filter(id => indexAfter.has(id)).map(id => indexAfter.get(id))
+    )
+    selectedComponents.value = new Set(componentIds.filter(id => liveComponentIds.has(id)))
+    // Undo/redo reshape wires; pieces picked out of the old shapes would delete the wrong parts.
+    selectedWireSegments.value = []
+    return result
   }
 
   // Delete selected items
@@ -241,6 +313,7 @@ export function useSelectionController(
     // State
     selectedComponents,
     selectedWires,
+    selectedWireSegments,
     isSelecting,
     selectionRect,
     justFinishedSelecting,
@@ -251,8 +324,27 @@ export function useSelectionController(
     endSelection,
     selectComponent,
     selectWire,
+    toggleWireSegment,
     clearSelection,
+    preservingSelection,
     deleteSelected,
     checkAndClearJustFinished
   }
+}
+
+// A wire piece's identity, whichever way round its ends were listed.
+function segmentKey(s) {
+  const ends = [`${s.a.x},${s.a.y}`, `${s.b.x},${s.b.y}`].sort().join('|')
+  return `${s.wireId}|${ends}`
+}
+
+// One entry per wire piece, whichever way round its ends were listed.
+function uniqueSegments(segments) {
+  const seen = new Set()
+  return segments.filter(s => {
+    const key = segmentKey(s)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }

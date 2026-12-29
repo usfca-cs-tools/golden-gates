@@ -47,5 +47,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onMenuRun: (callback) => ipcRenderer.on('menu-run', () => callback()),
   onMenuStepClock: (callback) => ipcRenderer.on('menu-step-clock', () => callback()),
   onMenuStop: (callback) => ipcRenderer.on('menu-stop', () => callback()),
-  onMenuRunTests: (callback) => ipcRenderer.on('menu-run-tests', () => callback())
+  onMenuRunTests: (callback) => ipcRenderer.on('menu-run-tests', () => callback()),
+  // Edit → Toggle Legacy Wiring: the renderer flips the mode, then reports it back with
+  // setLegacyWiringState so the menu label reads On or Off.
+  onMenuToggleLegacyWiring: (callback) => ipcRenderer.on('menu-toggle-legacy-wiring', () => callback()),
+  setLegacyWiringState: (on) => ipcRenderer.send('legacy-wiring-state', !!on)
 })

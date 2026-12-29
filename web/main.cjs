@@ -12,6 +12,7 @@ const {
   pickWindowForExternalOpen
 } = require('./electron/windowRegistry.cjs')
 const { RecentProjects } = require('./electron/recentProjects.cjs')
+const legacyWiringMenu = require('./electron/legacyWiringMenu.cjs')
 app.name = 'Golden Gates'
 
 // Remember the window's size and position across runs, so the app reopens where the user left
@@ -322,7 +323,12 @@ if (!gotTheLock) {
       if (target) target.webContents.send('menu-zoom', action)
     }
 
-    const menuTemplate = [
+    // Edit → Toggle Legacy Wiring shows the renderer's wiring mode. Electron can't relabel a menu
+    // item in place, so the whole menu is rebuilt when a window reports a change. Every window
+    // shares the setting (localStorage), so one state serves them all.
+    let legacyWiringOn = false
+
+    const menuTemplate = () => [
       ...(isMac
         ? [
             {
@@ -429,6 +435,13 @@ if (!gotTheLock) {
           { role: 'paste' },
           { role: 'selectAll' },
           { type: 'separator' },
+          // Golden Gates wiring is the default (Off); a click switches to Legacy wiring (On) and
+          // another switches back. The label tracks the setting (see buildAppMenu below).
+          legacyWiringMenu.legacyWiringMenuItem(
+            legacyWiringOn,
+            sendMenu(legacyWiringMenu.MENU_TOGGLE_CHANNEL)
+          ),
+          { type: 'separator' },
           {
             // No accelerator on purpose: clearing a circuit is destructive, so it must be a
             // deliberate menu choice, never a stray keystroke.
@@ -491,7 +504,17 @@ if (!gotTheLock) {
             }
           ])
     ]
-    Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate))
+    const buildAppMenu = () => {
+      Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate()))
+      // A rebuilt menu starts with Developer Tools unchecked; show the real state again.
+      syncDevToolsChecked()
+    }
+    buildAppMenu()
+    ipcMain.on(legacyWiringMenu.STATE_CHANNEL, (_event, on) => {
+      if (!!on === legacyWiringOn) return
+      legacyWiringOn = !!on
+      buildAppMenu()
+    })
 
     // Keep the View → Developer Tools checkbox showing the focused window's DevTools state.
     app.on('browser-window-focus', (_e, win) => {
